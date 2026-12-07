@@ -76,6 +76,7 @@ export interface ToolContext {
   sandboxId?: string;
   store?: ApprovalStore;
   customerMessage?: string;
+  replyId?: string; // stored on a refund request, so its decision can be added to the reply record
   allowRefundRequest?: () => Promise<boolean>; // the visitor's daily quota; absent = unlimited
   // Filled in as the reply runs: which tools ran, whether eligibility passed, what was created
   state?: { toolsRun: string[]; eligibleChecked: boolean; approval: ApprovalRequest | null };
@@ -186,6 +187,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
       customerMessage: ctx.customerMessage ?? "",
       customerReason: String(input.customer_reason),
       toolsRun: ctx.state.toolsRun,
+      replyId: ctx.replyId,
       allowCreate: ctx.allowRefundRequest,
     });
     if (result.created) {

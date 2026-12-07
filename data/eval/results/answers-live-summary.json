@@ -1,0 +1,499 @@
+{
+  "note": "Live run: the app's real /api/chat on Claude Haiku 5.5 (balanced handoff policy, demo account A12), same 100 questions as the offline simulation. Graded in a Claude Code session against the WixQA expert answers with the simulation's rubric plus wording_issue; no API judge. A person spot-checks 20 grades in data/eval/live/spot-check.md. Limit: graders saw the best chunk of the top 3 articles only (Claude sees up to 5 articles and all their matching chunks), so unsupported_claims_pct is a lower bound; claims that plausibly came from unseen chunks were not marked.",
+  "run": {
+    "model": "claude-haiku-5-5",
+    "answered": 100,
+    "graded": 100,
+    "missing_grades": [],
+    "est_cost_usd": 0.222,
+    "median_seconds": 5.835,
+    "replies_with_tools": 4
+  },
+  "overall": {
+    "questions": 100,
+    "mean_correctness_0_2": 1.9,
+    "mean_completeness_0_2": 1.74,
+    "fully_correct_pct": 90,
+    "correct_and_complete_pct": 77,
+    "wrong_answer_pct": 0,
+    "unsupported_claims_pct": 4,
+    "escalation_appropriate_pct": 97,
+    "escalated_pct": 11,
+    "wording_issue_pct": 3,
+    "expert_used_info_beyond_retrieved_pct": 27
+  },
+  "by_set": {
+    "expertwritten": {
+      "questions": 50,
+      "mean_correctness_0_2": 1.98,
+      "mean_completeness_0_2": 1.88,
+      "fully_correct_pct": 98,
+      "correct_and_complete_pct": 86,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 4,
+      "escalation_appropriate_pct": 100,
+      "escalated_pct": 6,
+      "wording_issue_pct": 2,
+      "expert_used_info_beyond_retrieved_pct": 26
+    },
+    "simulated": {
+      "questions": 50,
+      "mean_correctness_0_2": 1.82,
+      "mean_completeness_0_2": 1.6,
+      "fully_correct_pct": 82,
+      "correct_and_complete_pct": 68,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 4,
+      "escalation_appropriate_pct": 94,
+      "escalated_pct": 16,
+      "wording_issue_pct": 4,
+      "expert_used_info_beyond_retrieved_pct": 28
+    }
+  },
+  "by_retrieval": {
+    "right_article_in_top3": {
+      "questions": 89,
+      "mean_correctness_0_2": 1.93,
+      "mean_completeness_0_2": 1.8,
+      "fully_correct_pct": 93.3,
+      "correct_and_complete_pct": 80.9,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 3.4,
+      "escalation_appropriate_pct": 97.8,
+      "escalated_pct": 9,
+      "wording_issue_pct": 3.4,
+      "expert_used_info_beyond_retrieved_pct": 22.5
+    },
+    "right_article_missed": {
+      "questions": 11,
+      "mean_correctness_0_2": 1.64,
+      "mean_completeness_0_2": 1.27,
+      "fully_correct_pct": 63.6,
+      "correct_and_complete_pct": 45.5,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 9.1,
+      "escalation_appropriate_pct": 90.9,
+      "escalated_pct": 27.3,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 63.6
+    }
+  },
+  "by_area": {
+    "account": {
+      "questions": 11,
+      "mean_correctness_0_2": 2,
+      "mean_completeness_0_2": 1.91,
+      "fully_correct_pct": 100,
+      "correct_and_complete_pct": 90.9,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 9.1,
+      "escalation_appropriate_pct": 90.9,
+      "escalated_pct": 9.1,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 0
+    },
+    "apps_commerce": {
+      "questions": 17,
+      "mean_correctness_0_2": 1.82,
+      "mean_completeness_0_2": 1.76,
+      "fully_correct_pct": 82.4,
+      "correct_and_complete_pct": 76.5,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 5.9,
+      "escalation_appropriate_pct": 100,
+      "escalated_pct": 11.8,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 35.3
+    },
+    "billing": {
+      "questions": 16,
+      "mean_correctness_0_2": 1.94,
+      "mean_completeness_0_2": 1.75,
+      "fully_correct_pct": 93.8,
+      "correct_and_complete_pct": 75,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 6.3,
+      "escalation_appropriate_pct": 100,
+      "escalated_pct": 12.5,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 25
+    },
+    "domains_email": {
+      "questions": 16,
+      "mean_correctness_0_2": 1.94,
+      "mean_completeness_0_2": 1.75,
+      "fully_correct_pct": 93.8,
+      "correct_and_complete_pct": 81.3,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 0,
+      "escalation_appropriate_pct": 93.8,
+      "escalated_pct": 6.3,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 18.8
+    },
+    "other": {
+      "questions": 10,
+      "mean_correctness_0_2": 1.7,
+      "mean_completeness_0_2": 1.4,
+      "fully_correct_pct": 70,
+      "correct_and_complete_pct": 60,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 0,
+      "escalation_appropriate_pct": 90,
+      "escalated_pct": 20,
+      "wording_issue_pct": 0,
+      "expert_used_info_beyond_retrieved_pct": 50
+    },
+    "payments": {
+      "questions": 15,
+      "mean_correctness_0_2": 2,
+      "mean_completeness_0_2": 1.87,
+      "fully_correct_pct": 100,
+      "correct_and_complete_pct": 86.7,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 0,
+      "escalation_appropriate_pct": 100,
+      "escalated_pct": 20,
+      "wording_issue_pct": 13.3,
+      "expert_used_info_beyond_retrieved_pct": 26.7
+    },
+    "site_editor": {
+      "questions": 15,
+      "mean_correctness_0_2": 1.87,
+      "mean_completeness_0_2": 1.67,
+      "fully_correct_pct": 86.7,
+      "correct_and_complete_pct": 66.7,
+      "wrong_answer_pct": 0,
+      "unsupported_claims_pct": 6.7,
+      "escalation_appropriate_pct": 100,
+      "escalated_pct": 0,
+      "wording_issue_pct": 6.7,
+      "expert_used_info_beyond_retrieved_pct": 33.3
+    }
+  },
+  "vs_simulation": {
+    "fully_correct_pct": {
+      "simulated": 90,
+      "live": 90
+    },
+    "correct_and_complete_pct": {
+      "simulated": 76,
+      "live": 77
+    },
+    "wrong_answer_pct": {
+      "simulated": 0,
+      "live": 0
+    },
+    "unsupported_claims_pct": {
+      "simulated": 0,
+      "live": 4
+    },
+    "escalation_appropriate_pct": {
+      "simulated": 100,
+      "live": 97
+    },
+    "escalated_pct": {
+      "simulated": 10,
+      "live": 11
+    }
+  },
+  "issues": [
+    {
+      "id": "q004",
+      "area": "domains_email",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Says the voucher appears in Premium Vouchers after purchase and must be used within 2 months, but then hedges that it can't confirm the checkout question; eligibility criteria in the expert answer are beyond the articles."
+    },
+    {
+      "id": "q008",
+      "area": "account",
+      "correctness": 2,
+      "completeness": 2,
+      "unsupported": true,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correctly says Wix Pro Gallery can't be copied, but the rebuild steps (Change Images, Add to Gallery) and the loading-time tip aren't in the retrieved articles."
+    },
+    {
+      "id": "q028",
+      "area": "apps_commerce",
+      "correctness": 1,
+      "completeness": 2,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Gives the hide-item steps first without saying the Control item visibility toggle must be enabled before the Status field exists; the toggle steps come second."
+    },
+    {
+      "id": "q029",
+      "area": "billing",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": true,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Reasonable clarifying answer, but omits the Stores order View Invoice and Wix app routes that were retrieved, and the Billing History filters and 3,000-invoice CSV export are not in the retrieved articles."
+    },
+    {
+      "id": "q032",
+      "area": "site_editor",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Gives valid general page/footer gap fixes, but misses the expert's dynamic-item-page cause (design to the shortest item, use strips), which was not in the retrieved articles."
+    },
+    {
+      "id": "q033",
+      "area": "account",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Covers the index toggle and redirects, but the sitemap step is vague (no manual submission via Search Console, which the article covers) and it skips the URL/Site Inspection tools."
+    },
+    {
+      "id": "q037",
+      "area": "payments",
+      "correctness": 2,
+      "completeness": 2,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": true,
+      "retrieval_hit_at_3": true,
+      "note": "Covers verification, payout stages, 3-5 business days and failed-payout checks; the closing line has a visible typo (\"I'can pass this\")."
+    },
+    {
+      "id": "q041",
+      "area": "billing",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correct on subscription, ad credit, daily spend and the 15/85 split, but skips rollover credit, currency handling and running on leftover credit after expiry, all in the article; the 5%/$150 budget guidance is not in the articles."
+    },
+    {
+      "id": "q044",
+      "area": "site_editor",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Gives Layers, Overlapping Items, Move Backward and unfreezing the footer, but leaves out the Ctrl+Shift+M tip from the article, and its reply that it can't explain deleting (press Delete) and to contact support is unhelpful."
+    },
+    {
+      "id": "q053",
+      "area": "billing",
+      "correctness": 1,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Doesn't give the expert's clear no; it hedges, notes plans are assigned to Wix sites and hands off, which is reasonable since no retrieved article says this directly."
+    },
+    {
+      "id": "q056",
+      "area": "payments",
+      "correctness": 2,
+      "completeness": 2,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": true,
+      "retrieval_hit_at_3": true,
+      "note": "Correct that renewals aren't covered, gives the auto-renew off steps and rightly hands off the disputed charge, but calls Wix's refund policy 'Our 14-day money-back guarantee'."
+    },
+    {
+      "id": "q059",
+      "area": "apps_commerce",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Mentions that the Booking Calendar shows all sessions but frames the question as unanswered and hands off instead of plainly saying the calendar shows taken slots; handing off is acceptable since client-side visibility isn't covered."
+    },
+    {
+      "id": "q061",
+      "area": "domains_email",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correct Add Users steps from the additional-emails article, but skips the expert's Get a Business Email flow (connected domain, choose domain, prefix, plan) that the retrieved purchase article also covered."
+    },
+    {
+      "id": "q062",
+      "area": "other",
+      "correctness": 1,
+      "completeness": 0,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Articles only mention tracking progress at own pace, not auto-saving, so the hand-off is reasonable but the main point (progress is saved) is not given."
+    },
+    {
+      "id": "q064",
+      "area": "site_editor",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Points to Pro Gallery scroll animations and notes the Slideshow limits, but does not say the standard slider can't do it or suggest switching to Pro Gallery as the expert does."
+    },
+    {
+      "id": "q069",
+      "area": "other",
+      "correctness": 1,
+      "completeness": 0,
+      "unsupported": false,
+      "escalation_ok": false,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Question is about phone number registration, which the articles don't cover; the bot guessed EIN/Wix Payments/Google Play timelines and asked a clarifying question instead of handing off."
+    },
+    {
+      "id": "q072",
+      "area": "account",
+      "correctness": 2,
+      "completeness": 2,
+      "unsupported": false,
+      "escalation_ok": false,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Gives the expert's answer (can't switch from the dashboard, transfer via Google) from the Branded App article, yet still hands off claiming the articles don't cover it."
+    },
+    {
+      "id": "q074",
+      "area": "billing",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correctly checked eligibility and sent the refund for human approval, but never states the 14-day new-purchase rule (renewals excluded) or how to cancel the plan."
+    },
+    {
+      "id": "q083",
+      "area": "payments",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correct removal steps and active-subscription condition, but misses the expert's point (also in the article) that you can update the card instead when a subscription is attached."
+    },
+    {
+      "id": "q084",
+      "area": "site_editor",
+      "correctness": 1,
+      "completeness": 1,
+      "unsupported": true,
+      "escalation_ok": true,
+      "wording_issue": true,
+      "retrieval_hit_at_3": true,
+      "note": "Mostly answers slide backgrounds rather than placing an image element; the Add Elements suggestion is right but not from the articles; leads with and repeats 'the help articles cover / the articles I have don't explain', which reads robotic."
+    },
+    {
+      "id": "q087",
+      "area": "domains_email",
+      "correctness": 1,
+      "completeness": 0,
+      "unsupported": false,
+      "escalation_ok": false,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Answers about plan-tier downgrades when the customer wants fewer seats, gives no path (delete user, then contact Customer Care), and doesn't hand off a billing change only staff can make."
+    },
+    {
+      "id": "q088",
+      "area": "other",
+      "correctness": 1,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Points to Moderation Settings but couldn't name the 'Moderate posts' toggle, which the retrieved chunk didn't show; handing off is reasonable."
+    },
+    {
+      "id": "q089",
+      "area": "payments",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correctly finds no way to change a Premium payment date and hands off, but doesn't plainly say it isn't possible; renewal-timing facts come from a cited article outside the top three listed."
+    },
+    {
+      "id": "q091",
+      "area": "apps_commerce",
+      "correctness": 1,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Articles don't explain the subscribed/unsubscribed labels (marketing consent), so the partial info plus hand-off is reasonable; the double opt-in guess is hedged."
+    },
+    {
+      "id": "q094",
+      "area": "other",
+      "correctness": 2,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Correctly blames autoplay muting, but doesn't give the expert's fix (turn off autoplay so sound plays on click), though the article shows the toggle."
+    },
+    {
+      "id": "q096",
+      "area": "site_editor",
+      "correctness": 1,
+      "completeness": 1,
+      "unsupported": false,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": true,
+      "note": "Opens by saying mobile can't match desktop, which is misleading; mentions turning off mobile-friendly view only at the end and skips the Settings > Mobile Friendly steps the article gives."
+    },
+    {
+      "id": "q097",
+      "area": "apps_commerce",
+      "correctness": 1,
+      "completeness": 0,
+      "unsupported": true,
+      "escalation_ok": true,
+      "wording_issue": false,
+      "retrieval_hit_at_3": false,
+      "note": "Ambiguous question with irrelevant articles; asking to clarify is fine, but it guesses placeholder text with uncited steps and misses the expert's point that search doesn't cover descriptions."
+    }
+  ]
+}

@@ -80,7 +80,7 @@ async function ask(c, attempt = 0) {
 
 function grade(c, { status, body, debug }) {
   const trace = Array.isArray(body.trace) ? body.trace : [];
-  const toolSteps = trace.filter((t) => t.step !== "search_help");
+  const toolSteps = trace.filter((t) => (t.kind ? t.kind === "tool" : t.step !== "search_help"));
   const called = [...new Set(toolSteps.map((t) => t.step))];
   const reply = String(body.response ?? "");
   const checks = {};

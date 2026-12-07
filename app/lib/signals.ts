@@ -5,6 +5,7 @@
 import { getRedis } from "@/app/lib/access";
 import type { FeedbackReason, OutcomeResult, StuckReason } from "@/app/lib/feedback-reasons";
 import type { EscalationLevel } from "@/app/lib/escalation-levels";
+import { refundStats, toolStats, type ReplyRefund, type TraceStep } from "@/app/lib/reply-trace";
 
 export interface ReplyOutcome {
   result: OutcomeResult;
@@ -38,7 +39,11 @@ export interface ReplySignal {
   input_tokens: number; // summed over every Claude call for this reply
   output_tokens: number;
   claude_calls?: number; // missing on replies logged before tools existed (= 1)
-  tool_calls?: { name: string; ok: boolean; attempts: number; ms: number; invalid_input: boolean }[];
+  tool_calls?: { name: string; ok: boolean; attempts: number; ms: number; invalid_input: boolean; input?: unknown; summary?: string }[];
+  // Every step in order (search, each Claude call with its tokens and cost, each tool); from build step 8
+  trace?: TraceStep[];
+  // Refund rule result and request in this reply, and the support team's later decision
+  refund?: ReplyRefund;
   stopped_by?: "tool_failure" | "time_limit"; // the agent loop handed off instead of answering
   outcome?: ReplyOutcome;
   // Legacy: thumbs up/down, recorded before "Did this fix it?" replaced them
@@ -79,6 +84,20 @@ export async function saveOutcome(id: string, outcome: Omit<ReplyOutcome, "at">)
     reason: outcome.result === "stuck" ? outcome.reason : null,
     at: new Date().toISOString(),
   };
+  await store.set(signalKey(id), JSON.stringify(signal), { keepTtl: true });
+  return "saved";
+}
+
+// The support team approved or rejected the refund request a reply made: record it on that reply
+export async function saveRefundDecision(
+  id: string,
+  decision: Pick<ReplyRefund, "decision" | "reject_reason" | "decided_at">,
+): Promise<FeedbackResult> {
+  const store = getRedis();
+  if (!store) return "no_store";
+  const signal = await store.get<ReplySignal>(signalKey(id));
+  if (!signal?.refund) return "not_found";
+  signal.refund = { ...signal.refund, ...decision };
   await store.set(signalKey(id), JSON.stringify(signal), { keepTtl: true });
   return "saved";
 }
@@ -164,6 +183,8 @@ export function summarize(rs: ReplySignal[]) {
       };
     })(),
     negative_reasons: negativeReasons,
+    tools: toolStats(rs),
+    refunds: refundStats(rs),
     by_category: countBy((r) => (r.matched_categories.length ? r.matched_categories : ["none"])),
     by_mood: countBy((r) => [r.user_mood]),
     by_model: countBy((r) => [r.model]),

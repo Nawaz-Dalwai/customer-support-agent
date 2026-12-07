@@ -28,6 +28,7 @@ import { sandboxFor } from "@/app/lib/sandbox";
 import { replyCost } from "@/app/lib/pricing";
 import { describeSupportRecords } from "@/app/lib/support-records";
 import { after } from "next/server";
+import type { ReplyRefund, TraceStep } from "@/app/lib/reply-trace";
 
 // Opus replies can take ~10-20s; give the serverless function room beyond short platform defaults
 export const maxDuration = 60;
@@ -270,6 +271,8 @@ export async function POST(req: Request) {
     console.error("Support records not loaded:", error);
   }
   const visitorIp = clientIp(req);
+  // Known before Claude runs, so a refund request can point back at this reply's record
+  const replyId = crypto.randomUUID();
   const toolCtx: ToolContext = {
     accountId: demoAccount,
     now: new Date(),
@@ -277,6 +280,7 @@ export async function POST(req: Request) {
     sandboxId: sandbox.id,
     store: approvalStore,
     customerMessage: latest.content,
+    replyId,
     // Visitors: 3 refund requests a day. Owner: unlimited.
     allowRefundRequest: owner ? undefined : async () => (await consumePublicRefundRequest(visitorIp)).allowed,
     state: { toolsRun: [], eligibleChecked: false, approval: null },
@@ -287,6 +291,16 @@ export async function POST(req: Request) {
   }));
   const toolCalls: ToolOutcome[] = [];
   const usage = { input_tokens: 0, output_tokens: 0 };
+  // Every step in order, for "How this answer was made" and the reply record
+  const traceSteps: TraceStep[] = [
+    {
+      kind: "search",
+      step: "search_help",
+      ok: rag.isRagWorking,
+      detail: `${rag.ragSources.length} article chunks found`,
+      ms: Math.round(ragSeconds * 1000),
+    },
+  ];
   let claudeCalls = 0;
   let stoppedBy: "tool_failure" | "time_limit" | null = null;
   let emptyReplyRetried = false;
@@ -296,6 +310,7 @@ export async function POST(req: Request) {
     while (true) {
       claudeCalls++;
       const lastCall = claudeCalls >= MAX_CLAUDE_CALLS;
+      const callStarted = performance.now();
       response = await client.beta.messages.parse(
         {
           model: modelConfig.id,
@@ -320,6 +335,19 @@ export async function POST(req: Request) {
       );
       usage.input_tokens += response.usage.input_tokens;
       usage.output_tokens += response.usage.output_tokens;
+      const callCost = replyCost({ model: response.model, input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens, turn: 1 }).claude_usd;
+      traceSteps.push({
+        kind: "model",
+        step: "claude_call",
+        call: claudeCalls,
+        ok: response.stop_reason !== "refusal",
+        detail: `${response.usage.input_tokens.toLocaleString("en-US")} in, ${response.usage.output_tokens.toLocaleString("en-US")} out tokens${response.stop_reason === "tool_use" ? ", asked for tools" : ""}`,
+        ms: Math.round(performance.now() - callStarted),
+        input_tokens: response.usage.input_tokens,
+        output_tokens: response.usage.output_tokens,
+        cost_usd: callCost == null ? null : Number(callCost.toFixed(6)),
+        stop_reason: response.stop_reason,
+      });
 
       // Haiku sometimes plans a tool call inside its JSON instead of making it, leaving the reply
       // empty. Ask once more (within the call limit) rather than send the customer a blank reply.
@@ -341,6 +369,18 @@ export async function POST(req: Request) {
       conversation.push({ role: "assistant", content: response.content.map(toBlockParam) });
       const outcomes = await Promise.all(uses.map((u) => executeTool(u.name, u.input, toolCtx)));
       toolCalls.push(...outcomes);
+      traceSteps.push(
+        ...outcomes.map((o) => ({
+          kind: "tool" as const,
+          step: o.name,
+          ok: o.ok,
+          detail: o.summary,
+          ms: o.ms,
+          input: o.input,
+          attempts: o.attempts,
+          invalid_input: o.invalidInput,
+        })),
+      );
       conversation.push({
         role: "user",
         content: outcomes.map((o, i) => ({
@@ -361,10 +401,21 @@ export async function POST(req: Request) {
       }
     }
 
-    const trace = [
-      { step: "search_help", ok: rag.isRagWorking, detail: `${rag.ragSources.length} article chunks found`, seconds: ragSeconds },
-      ...toolCalls.map((o) => ({ step: o.name, input: o.input, ok: o.ok, attempts: o.attempts, ms: o.ms, detail: o.summary })),
-    ];
+    const trace = traceSteps;
+    // Refund rule result and the request this reply made (the decision is added later by /api/approvals)
+    const ruleChecks = toolCalls.filter((o) => o.name === "check_refund_eligibility" && o.ok);
+    const madeRequest = toolCtx.state!.approval?.reply_id === replyId ? toolCtx.state!.approval : null;
+    const refund: ReplyRefund | undefined =
+      ruleChecks.length || toolCalls.some((o) => o.name === "request_refund_approval")
+        ? {
+            rule_checked: ruleChecks.length > 0,
+            rule_passed: ruleChecks.length ? toolCtx.state!.eligibleChecked : null,
+            request_id: madeRequest?.id ?? null,
+            decision: null,
+            reject_reason: null,
+            decided_at: null,
+          }
+        : undefined;
     const debug = {
       model: response.model,
       stop_reason: response.stop_reason,
@@ -408,29 +459,31 @@ export async function POST(req: Request) {
           input_tokens: debug.input_tokens,
           output_tokens: debug.output_tokens,
           claude_calls: claudeCalls,
-          tool_calls: toolCalls.map((o) => ({ name: o.name, ok: o.ok, attempts: o.attempts, ms: o.ms, invalid_input: o.invalidInput })),
+          tool_calls: toolCalls.map((o) => ({ name: o.name, ok: o.ok, attempts: o.attempts, ms: o.ms, invalid_input: o.invalidInput, input: o.input, summary: o.summary })),
+          trace,
+          ...(refund ? { refund } : {}),
           ...(stoppedBy ? { stopped_by: stoppedBy } : {}),
         }).catch((error) => console.error("Reply signal not saved:", error)),
       );
 
     if (stoppedBy) {
-      const reply = fallbackReply(
+      const reply = { ...fallbackReply(
         stoppedBy === "tool_failure"
           ? "I couldn't reach your account details just now, so I've passed this to the support team rather than guess."
           : "This is taking longer than it should, so I've passed it to the support team.",
         stoppedBy === "tool_failure" ? "A tool failed after one retry" : `Reply took over ${REPLY_TIME_LIMIT_S}s`,
         true,
-      );
+      ), id: replyId };
       logReply(reply, false);
       return send({ ...reply, trace, meta, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
     }
 
     if (response.stop_reason === "refusal") {
-      const reply = fallbackReply(
+      const reply = { ...fallbackReply(
         "I'm not able to help with that here, so I've passed this conversation to our support team.",
         `Declined by safety checks (${response.stop_details?.category ?? "unspecified"})`,
         true,
-      );
+      ), id: replyId };
       logReply(reply, true);
       return send({ ...reply, trace, claude_calls: claudeCalls }, 200, debug);
     }
@@ -447,7 +500,7 @@ export async function POST(req: Request) {
       console.log("🚨 Agent redirect:", response.parsed_output.redirect_to_agent.reason);
     }
 
-    const reply = { id: crypto.randomUUID(), ...response.parsed_output };
+    const reply = { id: replyId, ...response.parsed_output };
     // A refund request goes to Approvals, not to a support ticket: never both for the same reply
     const approval = toolCtx.state!.approval;
     if (approval && reply.redirect_to_agent.should_redirect) {

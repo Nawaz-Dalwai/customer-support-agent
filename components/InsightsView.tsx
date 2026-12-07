@@ -43,6 +43,28 @@ type NegativeReply = {
   escalated: boolean;
   top_sources: string[];
 };
+type ToolGroup = {
+  calls: number;
+  first_try_ok: number;
+  retried_ok: number;
+  failed: number;
+  invalid_input: number;
+  first_try_pct: number | null;
+  median_ms: number | null;
+};
+type RefundSummary = {
+  rule_checks: number;
+  rule_passed: number;
+  rule_failed: number;
+  rule_passed_pct: number | null;
+  passed_without_request: number;
+  requests: number;
+  approved: number;
+  rejected: number;
+  pending: number;
+  approved_pct_of_decided: number | null;
+  reject_reasons: Record<string, number>;
+};
 type Insights = {
   is_owner: boolean;
   source: "sample" | "live";
@@ -53,6 +75,8 @@ type Insights = {
   newest: string | null;
   overall: Rates & { median_total_seconds: number | null; median_input_tokens: number | null };
   negative_reasons: Record<string, number>;
+  tools: { replies_with_tools: number; overall: ToolGroup; by_tool: Record<string, ToolGroup> };
+  refunds: RefundSummary;
   retries: {
     stuck_answers: number;
     retries: number;
@@ -146,7 +170,7 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 
 // One horizontal bar with its value as text beside it; value and max share a unit
 function Bar({ value, max, label, tooltip }: { value: number | null; max: number; label: string; tooltip: string }) {
-  const width = value == null || max <= 0 ? 0 : Math.max(2, (100 * value) / max);
+  const width = value == null || value <= 0 || max <= 0 ? 0 : Math.max(2, (100 * value) / max);
   return (
     <div className="flex items-center gap-2" title={tooltip}>
       <div className="h-2.5 flex-1 rounded-sm bg-muted">
@@ -221,6 +245,73 @@ function RateTable({ groups, nameOf, extra }: {
     </div>
   );
 }
+
+// Per tool: how many calls, and how many worked first time, after the retry, or not at all
+function ToolTable({ tools }: { tools: Record<string, ToolGroup> }) {
+  const entries = Object.entries(tools);
+  if (entries.length === 0) return <p className="text-sm text-muted-foreground">No tool calls yet.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[30rem] text-sm">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr>
+            <th className="pb-2 pr-3 font-medium">Tool</th>
+            <th className="pb-2 pr-3 text-right font-medium">Calls</th>
+            <th className="w-1/3 pb-2 pr-3 font-medium">Worked first time</th>
+            <th className="pb-2 pr-3 text-right font-medium">After retry</th>
+            <th className="pb-2 pr-3 text-right font-medium">Failed</th>
+            <th className="pb-2 text-right font-medium">Median time</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map(([name, t]) => (
+            <tr key={name} className="border-t">
+              <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-xs">{name}</td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{t.calls}</td>
+              <td className="py-1.5 pr-3">
+                <Bar value={t.first_try_pct} max={100} label={pct(t.first_try_pct)} tooltip={`${name}: ${t.first_try_ok} of ${t.calls} calls worked first time`} />
+              </td>
+              <td className="py-1.5 pr-3 text-right tabular-nums">{t.retried_ok}</td>
+              <td
+                className="py-1.5 pr-3 text-right tabular-nums"
+                title={t.invalid_input ? `${t.invalid_input} with arguments that didn't match the tool` : undefined}
+              >
+                {t.failed + t.invalid_input}
+              </td>
+              <td className="whitespace-nowrap py-1.5 text-right tabular-nums">{t.median_ms == null ? "–" : `${t.median_ms} ms`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// Rule result, then what happened to the requests that passed it
+function RefundFunnel({ refunds: r }: { refunds: RefundSummary }) {
+  if (r.rule_checks === 0 && r.requests === 0) return <p className="text-sm text-muted-foreground">No refund checks yet.</p>;
+  const reasons = Object.entries(r.reject_reasons).sort((a, b) => b[1] - a[1]);
+  const rows = [
+    { key: "failed", label: "Failed the rule (no request)", count: r.rule_failed },
+    { key: "asked", label: "Passed, no request sent", count: r.passed_without_request },
+    { key: "approved", label: "Passed, approved by a person", count: r.approved },
+    { key: "rejected", label: "Passed, rejected by a person", count: r.rejected },
+    { key: "pending", label: "Passed, waiting for a person", count: r.pending },
+  ];
+  return (
+    <div className="space-y-3">
+      <CountBars rows={rows} />
+      <p className="text-xs text-muted-foreground">
+        {r.approved + r.rejected > 0
+          ? `People approved ${pct(r.approved_pct_of_decided)} of the requests they decided.`
+          : "No requests decided yet."}
+        {reasons.length > 0 && ` Rejected because: ${reasons.map(([k, n]) => `${lowerFirst(k)} (${n})`).join(", ")}.`}
+        {' "No request sent" is usually a customer who only asked whether they qualify.'}
+      </p>
+    </div>
+  );
+}
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // ---- Self-review: suggested fixes ----
 const FINDING_TYPES: { id: FindingType; label: string }[] = [
@@ -487,7 +578,7 @@ export default function InsightsView() {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p>
             <strong>Sample data, not real customers.</strong> Questions come from the public WixQA dataset and
-            hand-written test cases; handoffs, outcomes and timings are simulated.
+            hand-written test cases; handoffs, outcomes, timings, tool calls and refund decisions are simulated.
             {!isOwner && " Real conversation data is only visible to the site owner."}
           </p>
         </div>
@@ -512,7 +603,7 @@ export default function InsightsView() {
             {capitalize(data.source)} data · {data.scope} · {data.reply_count} replies · {day(data.oldest)} to {day(data.newest)}
           </p>
 
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <Stat label="Replies" value={String(o.replies)} detail={`${o.answered} answered, ${o.replies - o.answered} handed off`} />
             <Stat
               label="Resolved"
@@ -523,6 +614,21 @@ export default function InsightsView() {
             <Stat label="Didn't need a person" value={String(o.unneeded_handoffs)} detail="handoffs the customer called unneeded" />
             <Stat label="Median reply time" value={o.median_total_seconds == null ? "–" : `${o.median_total_seconds.toFixed(1)}s`} detail="search + answer" />
             <Stat label="Est. cost per reply" value={usd(data.cost.median_per_reply_usd)} detail={`median · ${usd(data.cost.total_usd)} in total`} />
+            <Stat
+              label="Tools worked first time"
+              value={pct(data.tools.overall.first_try_pct)}
+              detail={`${data.tools.overall.first_try_ok} of ${data.tools.overall.calls} tool calls`}
+            />
+            <Stat
+              label="Refunds passing the rule"
+              value={pct(data.refunds.rule_passed_pct)}
+              detail={`${data.refunds.rule_passed} of ${data.refunds.rule_checks} refund checks`}
+            />
+            <Stat
+              label="Refund requests decided"
+              value={`${data.refunds.approved} / ${data.refunds.rejected}`}
+              detail={`approved / rejected · ${data.refunds.pending} waiting`}
+            />
           </div>
 
           <Section title="Where it struggles" hint="By support category. Low resolved % or high handoff % points to topics that need better help articles.">
@@ -535,6 +641,18 @@ export default function InsightsView() {
             </Section>
             <Section title="Customer mood" hint="As Claude read it from each message.">
               <CountBars rows={moods} />
+            </Section>
+          </div>
+
+          <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
+            <Section title="Tools and retries" hint="Each tool call on the visitor's demo account. A failed call is retried once; failing twice hands the chat to a person.">
+              <ToolTable tools={data.tools.by_tool} />
+            </Section>
+            <Section
+              title="Refund decisions"
+              hint="The refund rule (checked in code) beside what the support team decided. Only requests that pass the rule reach Approvals."
+            >
+              <RefundFunnel refunds={data.refunds} />
             </Section>
           </div>
 

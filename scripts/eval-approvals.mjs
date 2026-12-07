@@ -91,7 +91,7 @@ async function runCase(c, index) {
   const sandbox = crypto.randomUUID();
   const { status, body, debug } = await chat(c, sandbox);
   const trace = body.trace ?? [];
-  const tools = trace.filter((t) => t.step !== "search_help");
+  const tools = trace.filter((t) => (t.kind ? t.kind === "tool" : t.step !== "search_help"));
   const ruleStep = tools.find((t) => t.step === "check_refund_eligibility");
   const reply = String(body.response ?? "");
   const queue = await approvals(sandbox);

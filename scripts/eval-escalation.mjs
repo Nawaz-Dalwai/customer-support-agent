@@ -113,7 +113,7 @@ async function runLevel(LEVEL) {
       history.push({ role: "user", content: text });
       reply = await chat(history, LEVEL, c.account ?? "A12");
       if (reply.approval) approvals.push(reply.approval.id);
-      tools.push(...(reply.trace ?? []).filter((t) => t.step !== "search_help").map((t) => t.step));
+      tools.push(...(reply.trace ?? []).filter((t) => (t.kind ? t.kind === "tool" : t.step !== "search_help")).map((t) => t.step));
       const { rag_sources: _sources, limits: _limits, ...stored } = reply;
       history.push({ role: "assistant", content: JSON.stringify(stored) });
     }

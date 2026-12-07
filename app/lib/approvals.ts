@@ -36,6 +36,7 @@ export interface ApprovalRequest {
   days_since_purchase: number;
   rule: { eligible: boolean; checks: RefundCheck[]; reason: string }; // the check at request time
   tools_run: string[];
+  reply_id?: string; // the bot reply that made the request (its Insights record gets the decision)
   customer_message: string;
   customer_reason: string; // the agent's one-line summary of why the customer wants a refund
   status: ApprovalStatus;
@@ -116,6 +117,7 @@ export async function createRefundRequest(args: {
   customerMessage: string;
   customerReason: string;
   toolsRun: string[];
+  replyId?: string;
   // Called last, only when a request would really be created: the visitor's daily quota.
   allowCreate?: () => Promise<boolean>;
 }): Promise<CreateResult> {
@@ -150,6 +152,7 @@ export async function createRefundRequest(args: {
     days_since_purchase: daysBetween(new Date(plan.purchasedAt), now),
     rule: { eligible: true, checks: decision.checks, reason: decision.reason },
     tools_run: [...args.toolsRun],
+    ...(args.replyId ? { reply_id: args.replyId } : {}),
     customer_message: args.customerMessage.slice(0, 500),
     customer_reason: args.customerReason.slice(0, 200),
     status: "pending",

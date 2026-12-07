@@ -7,6 +7,7 @@ import { getAccount } from "@/app/lib/mock-accounts";
 import { REJECT_REASONS, decideRefundRequest } from "@/app/lib/approvals";
 import { getApprovalStore } from "@/app/lib/approvals-redis";
 import { existingSandbox } from "@/app/lib/sandbox";
+import { saveRefundDecision } from "@/app/lib/signals";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,14 @@ export async function PATCH(req: Request) {
       now,
     });
     if (!result.ok) return Response.json({ error: result.message }, { status: result.status });
+    // Add the decision to the Insights record of the reply that made the request
+    if (result.approval.reply_id && result.approval.status !== "pending") {
+      await saveRefundDecision(result.approval.reply_id, {
+        decision: result.approval.status,
+        reject_reason: result.approval.reject_reason,
+        decided_at: result.approval.decided_at,
+      }).catch((error) => console.error("Refund decision not added to the reply record:", error));
+    }
     const { sandbox_id: _omit, ...decided } = result.approval;
     return Response.json({ approval: decided });
   } catch (error) {

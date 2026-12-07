@@ -540,7 +540,17 @@ const MessageContent = ({
 };
 
 // What "How this answer was made" shows; kept beside the message, not in the history sent back
-type TraceStep = { step: string; ok: boolean; detail: string; seconds?: number; ms?: number; attempts?: number };
+type TraceStep = {
+  kind?: "search" | "model" | "tool"; // missing on replies from before build step 8
+  step: string;
+  ok: boolean;
+  detail: string;
+  seconds?: number;
+  ms?: number;
+  attempts?: number;
+  call?: number;
+  cost_usd?: number | null;
+};
 type AnswerMeta = {
   trace: TraceStep[];
   sources: string[];
@@ -623,10 +633,15 @@ const TeamUpdatesView = ({ updates }: { updates: TeamUpdates }) => {
 const AnswerTrace = ({ meta }: { meta: AnswerMeta }) => {
   const [open, setOpen] = useState(false);
   const modelName = MODELS.find((m) => m.id === meta.model)?.name ?? meta.model ?? "Claude";
-  const steps = [
+  // Newer replies list each Claude call as its own step; older ones get one summary step
+  const hasModelSteps = meta.trace.some((t) => t.kind === "model");
+  const steps: TraceStep[] = [
     ...meta.trace,
-    ...(meta.claude_calls ? [{ step: "answer", ok: true, detail: `${meta.claude_calls} Claude ${meta.claude_calls === 1 ? "call" : "calls"}` }] : []),
+    ...(!hasModelSteps && meta.claude_calls
+      ? [{ step: "answer", ok: true, detail: `${meta.claude_calls} Claude ${meta.claude_calls === 1 ? "call" : "calls"}` }]
+      : []),
   ];
+  const stepName = (t: TraceStep) => (t.kind === "model" ? `Claude call ${t.call ?? ""}`.trim() : t.step);
   return (
     <div className="mt-1 pl-10 text-xs">
       <button
@@ -644,10 +659,11 @@ const AnswerTrace = ({ meta }: { meta: AnswerMeta }) => {
             <div key={i} className="grid grid-cols-[18px_1fr_auto] items-baseline gap-2">
               <span className="text-muted-foreground">{i + 1}</span>
               <span>
-                <span className="font-mono font-semibold">{t.step}</span>{" "}
+                <span className={cn("font-semibold", t.kind !== "model" && "font-mono")}>{stepName(t)}</span>{" "}
                 <span className={t.ok ? "text-muted-foreground" : "text-red-600 dark:text-red-400"}>
                   {t.detail}
                   {(t.attempts ?? 1) > 1 ? ` (${t.attempts} tries)` : ""}
+                  {t.kind === "model" && t.cost_usd != null ? ` · $${t.cost_usd.toFixed(4)}` : ""}
                 </span>
               </span>
               <span className="text-muted-foreground">{stepTime(t)}</span>
