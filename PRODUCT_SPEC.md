@@ -215,10 +215,13 @@ A refund request is eligible only if all of these hold:
 1. The purchase is a premium site plan (not a domain or a third-party app).
 2. It was bought or renewed 14 days ago or less.
 3. It has not already been refunded.
-4. The account has had no more than one refund in the past 12 months.
+4. The account has had no refund in the past 12 months (so at most one refund a year, counting
+this one).
 
-The rule is one small function a reviewer can read, with unit tests for each condition. The UI and
-README say it is a made-up demo rule. Wix's real refund policy is not presented as fact.
+The rule is one small function a reviewer can read (`app/lib/refund-rule.ts`), with unit tests
+for each condition and its boundaries (`tests/refund-rule.test.mjs`, `npm run test:unit`). The
+mock accounts are in `app/lib/mock-accounts.ts`. The UI and README say it is a made-up demo rule.
+Wix's real refund policy is not presented as fact.
 
 The mock accounts include eligible and ineligible cases on purpose (section 5).
 
