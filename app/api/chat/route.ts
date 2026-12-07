@@ -20,6 +20,7 @@ import {
   type EscalationLevel,
 } from "@/app/lib/escalation-levels";
 import { systemInstructions } from "@/app/lib/chat-prompt";
+import { AGENT_TOOLS, TOOL_NAMES, executeTool, type ToolContext, type ToolOutcome } from "@/app/lib/agent-tools";
 import { after } from "next/server";
 
 // Opus replies can take ~10-20s; give the serverless function room beyond short platform defaults
@@ -29,6 +30,14 @@ const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const CATEGORY_IDS = customerSupportCategories.categories.map((c) => c.id) as [string, ...string[]];
 const MAX_MESSAGES = 40;
+
+// Agent loop limits (PRODUCT_SPEC.md section 4.3): at most 4 Claude calls per customer message
+// (3 rounds of tool calls plus the final answer), and the whole reply within 25 seconds.
+const MAX_CLAUDE_CALLS = 4;
+const REPLY_TIME_LIMIT_S = 25;
+const CLAUDE_CALL_TIMEOUT_MS = 20_000;
+// Mock accounts a visitor may play (build step 6 replaces this with a per-visitor sandbox).
+const DEMO_ACCOUNTS = ["A12", "A14"] as const;
 
 // ---- Request validation (everything from the browser is untrusted) ----------------------
 const requestSchema = z.object({
@@ -45,13 +54,17 @@ const requestSchema = z.object({
   escalation_level: z.enum(ESCALATION_LEVEL_IDS).default(DEFAULT_ESCALATION_LEVEL),
   // Set when this message was sent by "Try again" under a reply the customer said didn't fix it
   retry_of: z.uuid().optional(),
+  // Which mock account the visitor is playing; the tools read only this account
+  demo_account: z.enum(DEMO_ACCOUNTS).default("A12"),
+  // Owner-only test hook: make this tool fail, to check the retry-then-hand-off path
+  debug_fail_tool: z.enum(TOOL_NAMES as [string, ...string[]]).optional(),
 });
 
 // ---- Structured output: Claude's reply must match this schema ----------------------------
 // (Replaces the original "prefill `{` and hope" approach - prefill returns a 400 on current models.)
 const responseSchema = z.object({
-  thinking: z.string().describe("One or two sentences on how you approached the user's question"),
-  response: z.string().describe("Your reply to the user, in Markdown"),
+  thinking: z.string().describe("One or two sentences on how you answered, written after any tool calls are done"),
+  response: z.string().describe("Your final reply to the user, in Markdown. Never empty"),
   user_mood: z.enum(["positive", "neutral", "negative", "curious", "frustrated", "confused"]),
   suggested_questions: z
     .array(z.string())
@@ -79,6 +92,11 @@ const toHistoryText = (role: string, content: string) => {
     return content;
   }
 };
+
+// An assistant turn that called tools goes back to Claude unchanged, except that the SDK's parsed
+// copy of any text block is dropped (it is not part of the API's message format).
+const toBlockParam = (block: Anthropic.Beta.BetaContentBlock): Anthropic.Beta.BetaContentBlockParam =>
+  block.type === "text" ? { type: "text", text: block.text } : (block as Anthropic.Beta.BetaContentBlockParam);
 
 const PUBLIC_DAILY_LABEL = "10 questions per 24 hours";
 // 10 exchanges of a 500-char question plus a typical reply fit comfortably under this
@@ -139,7 +157,13 @@ export async function POST(req: Request) {
   if (!parsedRequest.success) {
     return jsonResponse({ error: "Invalid request" }, 400);
   }
-  const { messages, escalation_level: escalationLevel, retry_of: retryOf } = parsedRequest.data;
+  const {
+    messages,
+    escalation_level: escalationLevel,
+    retry_of: retryOf,
+    demo_account: demoAccount,
+    debug_fail_tool: debugFailTool,
+  } = parsedRequest.data;
 
   // Owner (signed-in browser): any allowed model, no limits. Public visitors: Haiku only,
   // short messages, and a per-IP request quota - all enforced here, not just in the UI.
@@ -208,33 +232,108 @@ export async function POST(req: Request) {
     ? `Help articles retrieved for the user's latest message:\n<documents>\n${rag.context}\n</documents>`
     : "No help articles were found for the user's latest message.";
 
-  // 3. Ask Claude for a structured reply
-  try {
-    const response = await client.beta.messages.parse({
-      model: modelConfig.id,
-      max_tokens: 16000,
-      system: [
-        { type: "text", text: systemInstructions(escalationLevel) },
-        { type: "text", text: articlesBlock },
-      ],
-      messages: messages.map((m) => ({ role: m.role, content: toHistoryText(m.role, m.content) })),
-      output_config: {
-        format: betaZodOutputFormat(responseSchema),
-        effort: "low", // chat: low effort keeps replies fast; raise if answers need more reasoning
-      },
-      ...(modelConfig.serverFallback
-        ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
-        : {}),
-    });
+  // 3. Ask Claude for a structured reply. Claude may first call read-only tools on the visitor's
+  //    own mock account; each round's results go back to it until it answers. On the last allowed
+  //    call tools are switched off, so the loop always ends with a structured reply or a hand-off.
+  const toolCtx: ToolContext = {
+    accountId: demoAccount,
+    now: new Date(),
+    ...(owner && debugFailTool ? { failTool: debugFailTool } : {}),
+  };
+  const conversation: Anthropic.Beta.BetaMessageParam[] = messages.map((m) => ({
+    role: m.role,
+    content: toHistoryText(m.role, m.content),
+  }));
+  const toolCalls: ToolOutcome[] = [];
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  let claudeCalls = 0;
+  let stoppedBy: "tool_failure" | "time_limit" | null = null;
+  let emptyReplyRetried = false;
 
+  try {
+    let response;
+    while (true) {
+      claudeCalls++;
+      const lastCall = claudeCalls >= MAX_CLAUDE_CALLS;
+      response = await client.beta.messages.parse(
+        {
+          model: modelConfig.id,
+          max_tokens: 16000,
+          system: [
+            { type: "text", text: systemInstructions(escalationLevel) },
+            { type: "text", text: articlesBlock },
+          ],
+          messages: conversation,
+          tools: AGENT_TOOLS,
+          tool_choice: { type: lastCall ? "none" : "auto" },
+          output_config: {
+            format: betaZodOutputFormat(responseSchema),
+            effort: "low", // chat: low effort keeps replies fast; raise if answers need more reasoning
+          },
+          ...(modelConfig.serverFallback
+            ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
+            : {}),
+        },
+        { timeout: CLAUDE_CALL_TIMEOUT_MS },
+      );
+      usage.input_tokens += response.usage.input_tokens;
+      usage.output_tokens += response.usage.output_tokens;
+
+      // Haiku sometimes plans a tool call inside its JSON instead of making it, leaving the reply
+      // empty. Ask once more (within the call limit) rather than send the customer a blank reply.
+      if (response.stop_reason === "end_turn" && response.parsed_output && !response.parsed_output.response.trim()) {
+        if (!lastCall && !emptyReplyRetried && elapsed() <= REPLY_TIME_LIMIT_S) {
+          emptyReplyRetried = true;
+          conversation.push({
+            role: "system",
+            content:
+              "Your last reply was empty. If you need one of your tools to answer, call it now. Otherwise write your answer to the customer in the response field.",
+          } as unknown as Anthropic.Beta.BetaMessageParam);
+          continue;
+        }
+      }
+      if (response.stop_reason !== "tool_use") break;
+
+      // Run this round's tool calls (in parallel) and return all results in one user message
+      const uses = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+      conversation.push({ role: "assistant", content: response.content.map(toBlockParam) });
+      const outcomes = await Promise.all(uses.map((u) => executeTool(u.name, u.input, toolCtx)));
+      toolCalls.push(...outcomes);
+      conversation.push({
+        role: "user",
+        content: outcomes.map((o, i) => ({
+          type: "tool_result" as const,
+          tool_use_id: uses[i].id,
+          content: o.content,
+          ...(o.ok ? {} : { is_error: true }),
+        })),
+      });
+      // A tool that failed even after its retry: hand off rather than guess
+      if (outcomes.some((o) => !o.ok && !o.invalidInput)) {
+        stoppedBy = "tool_failure";
+        break;
+      }
+      if (elapsed() > REPLY_TIME_LIMIT_S) {
+        stoppedBy = "time_limit";
+        break;
+      }
+    }
+
+    const trace = [
+      { step: "search_help", ok: rag.isRagWorking, detail: `${rag.ragSources.length} article chunks found`, seconds: ragSeconds },
+      ...toolCalls.map((o) => ({ step: o.name, input: o.input, ok: o.ok, attempts: o.attempts, ms: o.ms, detail: o.summary })),
+    ];
     const debug = {
       model: response.model,
       stop_reason: response.stop_reason,
       rag_working: rag.isRagWorking,
       rag_seconds: ragSeconds,
       total_seconds: elapsed(),
-      input_tokens: response.usage.input_tokens,
-      output_tokens: response.usage.output_tokens,
+      input_tokens: usage.input_tokens,
+      output_tokens: usage.output_tokens,
+      claude_calls: claudeCalls,
+      tools: toolCalls.map((o) => `${o.name}:${o.ok ? "ok" : "failed"}`).join(","),
+      ...(stoppedBy ? { stopped_by: stoppedBy } : {}),
     };
     console.log("💬 chat", debug);
 
@@ -263,8 +362,23 @@ export async function POST(req: Request) {
           total_seconds: debug.total_seconds,
           input_tokens: debug.input_tokens,
           output_tokens: debug.output_tokens,
+          claude_calls: claudeCalls,
+          tool_calls: toolCalls.map((o) => ({ name: o.name, ok: o.ok, attempts: o.attempts, ms: o.ms, invalid_input: o.invalidInput })),
+          ...(stoppedBy ? { stopped_by: stoppedBy } : {}),
         }).catch((error) => console.error("Reply signal not saved:", error)),
       );
+
+    if (stoppedBy) {
+      const reply = fallbackReply(
+        stoppedBy === "tool_failure"
+          ? "I couldn't reach your account details just now, so I've passed this to the support team rather than guess."
+          : "This is taking longer than it should, so I've passed it to the support team.",
+        stoppedBy === "tool_failure" ? "A tool failed after one retry" : `Reply took over ${REPLY_TIME_LIMIT_S}s`,
+        true,
+      );
+      logReply(reply, false);
+      return jsonResponse({ ...reply, trace, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
+    }
 
     if (response.stop_reason === "refusal") {
       const reply = fallbackReply(
@@ -273,10 +387,10 @@ export async function POST(req: Request) {
         true,
       );
       logReply(reply, true);
-      return jsonResponse(reply, 200, debug);
+      return jsonResponse({ ...reply, trace, claude_calls: claudeCalls }, 200, debug);
     }
-    if (!response.parsed_output) {
-      console.error("No parsed output; stop_reason:", response.stop_reason);
+    if (!response.parsed_output || !response.parsed_output.response.trim()) {
+      console.error("No usable reply; stop_reason:", response.stop_reason);
       return jsonResponse(
         fallbackReply("Sorry, I couldn't put together a reply. Please try again.", "Reply did not match the schema"),
         502,
@@ -294,6 +408,8 @@ export async function POST(req: Request) {
     return jsonResponse(
       {
         ...reply,
+        trace,
+        claude_calls: claudeCalls,
         rag_sources: rag.ragSources,
         limits: { remaining },
       },

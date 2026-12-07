@@ -35,8 +35,11 @@ export interface ReplySignal {
   sources: { file: string; score: number }[];
   search_seconds: number;
   total_seconds: number;
-  input_tokens: number;
+  input_tokens: number; // summed over every Claude call for this reply
   output_tokens: number;
+  claude_calls?: number; // missing on replies logged before tools existed (= 1)
+  tool_calls?: { name: string; ok: boolean; attempts: number; ms: number; invalid_input: boolean }[];
+  stopped_by?: "tool_failure" | "time_limit"; // the agent loop handed off instead of answering
   outcome?: ReplyOutcome;
   // Legacy: thumbs up/down, recorded before "Did this fix it?" replaced them
   feedback?: { rating: "up" | "down"; reason: FeedbackReason | null; at: string };

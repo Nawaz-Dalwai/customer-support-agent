@@ -15,11 +15,20 @@ export interface Purchase {
   refundedAt: string | null; // ISO date, when this purchase was refunded
 }
 
+export type DomainStatus = "connected" | "pending_dns" | "expired";
+
+export interface Domain {
+  name: string;
+  status: DomainStatus; // connected: shows the site; pending_dns: DNS records not pointing here yet
+  since: string; // ISO date the status last changed
+}
+
 export interface Account {
   id: string;
   label: string; // shown in the UI, e.g. "Demo account A12"
   sample: boolean; // true for the labelled sample accounts behind the sample tickets
   purchases: Purchase[];
+  domains: Domain[];
 }
 
 interface PurchaseSeed {
@@ -31,12 +40,19 @@ interface PurchaseSeed {
   refundedDaysAgo?: number;
 }
 
+interface DomainSeed {
+  name: string;
+  status: DomainStatus;
+  sinceDaysAgo: number;
+}
+
 interface AccountSeed {
   id: string;
   label: string;
   sample?: boolean;
   note: string; // what this account is for: walkthrough, sample ticket or rule edge case
   purchases: PurchaseSeed[];
+  domains?: DomainSeed[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,12 +65,17 @@ export const ACCOUNT_SEEDS: AccountSeed[] = [
     label: "Demo account A12",
     note: "Walkthrough 'Refund': eligible",
     purchases: [{ id: "A12-plan", product: "premium_site_plan", name: "Premium plan", billing: "yearly", daysAgo: 6 }],
+    domains: [{ name: "lunabakery.com", status: "pending_dns", sinceDaysAgo: 2 }],
   },
   {
     id: "A14",
     label: "Demo account A14",
     note: "Walkthrough 'Refund – not eligible': bought 112 days ago",
     purchases: [{ id: "A14-plan", product: "premium_site_plan", name: "Premium plan", billing: "yearly", daysAgo: 112 }],
+    domains: [
+      { name: "northfieldyoga.com", status: "connected", sinceDaysAgo: 100 },
+      { name: "northfieldyoga.net", status: "expired", sinceDaysAgo: 20 },
+    ],
   },
   {
     id: "S1",
@@ -160,6 +181,7 @@ function buildAccount(seed: AccountSeed, now: Date): Account {
         refundedAt: p.refundedDaysAgo == null ? null : isoDaysAgo(now, p.refundedDaysAgo),
       };
     }),
+    domains: (seed.domains ?? []).map((d) => ({ name: d.name, status: d.status, since: isoDaysAgo(now, d.sinceDaysAgo) })),
   };
 }
 
