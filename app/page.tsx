@@ -1,21 +1,15 @@
 import React from "react";
 import TopNavBar from "@/components/TopNavBar";
-import ChatArea from "@/components/ChatArea";
-import LeftSidebar from "@/components/LeftSidebar";
-import RightSidebar from "@/components/RightSidebar";
-import config from "@/config";
+import Workspace from "@/components/Workspace";
 
-// The sidebars are client components that only attach window listeners after mount,
-// so they can be imported directly (Next 15 disallows `dynamic(..., { ssr: false })` here).
+// Customer chat and support-team console side by side (PRODUCT_SPEC.md section 3.1). The old
+// "Assistant Thinking" and "Knowledge Base History" side panels are gone: their content is in
+// "How this answer was made" under each reply.
 export default function Home() {
   return (
-    <div className="flex flex-col h-screen w-full">
+    <div className="flex h-screen w-full flex-col">
       <TopNavBar />
-      <div className="flex flex-1 overflow-hidden h-screen w-full">
-        {config.includeLeftSidebar && <LeftSidebar />}
-        <ChatArea />
-        {config.includeRightSidebar && <RightSidebar />}
-      </div>
+      <Workspace />
     </div>
   );
 }

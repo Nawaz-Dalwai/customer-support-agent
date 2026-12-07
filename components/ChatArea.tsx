@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Components } from "react-markdown";
-import config from "@/config";
 import { MODELS, DEFAULT_MODEL_ID, type ChatModel } from "@/app/lib/models";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -29,8 +28,7 @@ import {
   type StuckReason,
 } from "@/app/lib/feedback-reasons";
 import { STARTER_QUESTIONS } from "@/app/lib/starter-questions";
-import { DEFAULT_ESCALATION_LEVEL, type EscalationLevel } from "@/app/lib/escalation-levels";
-import PolicySelector, { PolicyToggle } from "@/components/PolicySelector";
+import { useWorkspace, DEMO_ACCOUNT_LABELS } from "@/components/workspace-context";
 import "highlight.js/styles/atom-one-dark.css";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -70,14 +68,6 @@ const TypedText =({ text = "", delay = 5 }) => {
   return <>{displayedText}</>;
 };
 
-type ThinkingContent = {
-  id: string;
-  content: string;
-  user_mood: string;
-  debug: any;
-  matched_categories?: string[];
-};
-
 type HandoffState =
   | { status: "loading" }
   | { status: "done"; ticket: HandoffTicket; stored: boolean }
@@ -105,7 +95,7 @@ const HandoffTicketCard = ({ ticket, stored }: { ticket: HandoffTicket; stored: 
       The agent receives this whole conversation, so you won&apos;t need to repeat yourself.
     </p>
     <p className="mt-1 text-xs text-muted-foreground">
-      This is a demo: no agents are staffed, so nobody will reply.
+      Demo: you play the support team too. The ticket is in the Queue on the Support team side.
       {!stored && " The ticket was not saved."}
     </p>
     <details className="mt-2 text-xs">
@@ -198,8 +188,7 @@ const RETRY_MESSAGES: Record<StuckReason, string> = {
 const RETRY_FILLS_INPUT: StuckReason = "not_answered";
 
 // Asked under every answer that didn't hand off: the outcome, not a rating, is the success metric.
-// "Still stuck" asks why, then offers to try again (latest reply only) or a person; on a handoff
-// reply the customer can say it wasn't needed.
+// "Still stuck" asks why, then offers to try again (latest reply only) or a person.
 const ReplyOutcome = ({
   handedOff,
   outcome,
@@ -225,25 +214,8 @@ const ReplyOutcome = ({
     <span className="ml-1 text-red-600">Couldn&apos;t save your answer</span>
   );
 
-  if (handedOff) {
-    return (
-      <div className="mt-1 pl-10 text-xs text-muted-foreground">
-        {outcome?.result === "unneeded_handoff" ? (
-          outcome.status !== "error" && <span>Thanks, we&apos;ll use that to hand off less often.</span>
-        ) : (
-          <Button
-            variant="link"
-            size="sm"
-            className="h-6 p-0 text-xs text-muted-foreground"
-            onClick={() => onReport("unneeded_handoff", null)}
-          >
-            Didn&apos;t need a person for this?
-          </Button>
-        )}
-        {saveError}
-      </div>
-    );
-  }
+  // Whether a hand-off was needed is the support team's call: it's in the Queue
+  if (handedOff) return null;
 
   const choice = (result: "resolved" | "stuck", label: string) => {
     const active = outcome?.result === result;
@@ -563,11 +535,84 @@ const MessageContent = ({
   );
 };
 
+// What "How this answer was made" shows; kept beside the message, not in the history sent back
+type TraceStep = { step: string; ok: boolean; detail: string; seconds?: number; ms?: number; attempts?: number };
+type AnswerMeta = {
+  trace: TraceStep[];
+  sources: string[];
+  model: string | null;
+  seconds: number | null;
+  cost_usd: number | null;
+  claude_calls: number | null;
+};
+
 interface Message {
   id: string;
   role: string;
   content: string;
+  meta?: AnswerMeta;
 }
+
+const stepTime = (t: TraceStep) =>
+  t.seconds != null ? `${t.seconds.toFixed(1)}s` : t.ms != null ? `${(t.ms / 1000).toFixed(1)}s` : "";
+
+// Collapsed under each bot reply: each step in order, the help articles used, model, time and cost
+const AnswerTrace = ({ meta }: { meta: AnswerMeta }) => {
+  const [open, setOpen] = useState(false);
+  const modelName = MODELS.find((m) => m.id === meta.model)?.name ?? meta.model ?? "Claude";
+  const steps = [
+    ...meta.trace,
+    ...(meta.claude_calls ? [{ step: "answer", ok: true, detail: `${meta.claude_calls} Claude ${meta.claude_calls === 1 ? "call" : "calls"}` }] : []),
+  ];
+  return (
+    <div className="mt-1 pl-10 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+      >
+        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        How this answer was made
+      </button>
+      {open && (
+        <div className="mt-1.5 flex max-w-[65%] flex-col gap-2 rounded-lg border p-2.5">
+          {steps.map((t, i) => (
+            <div key={i} className="grid grid-cols-[18px_1fr_auto] items-baseline gap-2">
+              <span className="text-muted-foreground">{i + 1}</span>
+              <span>
+                <span className="font-mono font-semibold">{t.step}</span>{" "}
+                <span className={t.ok ? "text-muted-foreground" : "text-red-600 dark:text-red-400"}>
+                  {t.detail}
+                  {(t.attempts ?? 1) > 1 ? ` (${t.attempts} tries)` : ""}
+                </span>
+              </span>
+              <span className="text-muted-foreground">{stepTime(t)}</span>
+            </div>
+          ))}
+          {meta.sources.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {meta.sources.map((src) => (
+                <span key={src} className="rounded-md border px-2 py-0.5 text-muted-foreground">
+                  {src}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-between border-t pt-1.5 text-muted-foreground">
+            <span>
+              {modelName} · {steps.length} steps
+            </span>
+            <span>
+              {meta.seconds != null ? `Total ${meta.seconds.toFixed(1)}s` : ""}
+              {meta.cost_usd != null ? ` · about $${meta.cost_usd.toFixed(4)}` : ""}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // What this browser may do, from GET /api/session (the server enforces the same rules)
 type SessionInfo = {
@@ -594,7 +639,7 @@ interface ConversationHeaderProps {
   models: Pick<ChatModel, "id" | "name">[];
   showAvatar: boolean;
   session: SessionInfo;
-  leading?: React.ReactNode; // shown on the left of the row (the handoff policy button)
+  leading?: React.ReactNode; // shown on the left of the row (the demo account)
 }
 
 const ConversationHeader: React.FC<ConversationHeaderProps> = ({
@@ -607,19 +652,20 @@ const ConversationHeader: React.FC<ConversationHeaderProps> = ({
 }) => (
   <div className="p-0 flex flex-col sm:flex-row items-start sm:items-center justify-between pb-2 animate-fade-in">
     <div className="flex items-center space-x-4 mb-2 sm:mb-0">
-      {showAvatar && (
+      {showAvatar ? (
         <>
           <BotAvatar className="w-10 h-10" />
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-medium leading-none">AI Agent</h3>
-            <p className="text-sm text-muted-foreground">Customer support</p>
+            <div className="mt-1">{leading}</div>
           </div>
         </>
+      ) : (
+        leading
       )}
-      {leading}
     </div>
     <div className="flex items-center gap-2 w-full sm:w-auto">
-      <span className="text-xs text-muted-foreground whitespace-nowrap">
+      <span className="text-xs text-muted-foreground whitespace-nowrap sm:ml-auto">
         {session.owner
           ? "Owner mode"
           : session.remaining !== null && session.dailyLimit !== null
@@ -666,8 +712,7 @@ function ChatArea() {
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_ID);
   const [showAvatar, setShowAvatar] = useState(false);
   const [session, setSession] = useState<SessionInfo>(PUBLIC_SESSION);
-  const [escalationLevel, setEscalationLevel] = useState<EscalationLevel>(DEFAULT_ESCALATION_LEVEL);
-  const [policyOpen, setPolicyOpen] = useState(false); // handoff policy panel, closed by default
+  const { escalationLevel, demoAccount, notifyChanged, setTab, setPane } = useWorkspace();
   const [retried, setRetried] = useState<Record<string, true>>({}); // reply ids where "Try again" was used
   const [pendingRetryOf, setPendingRetryOf] = useState<string | null>(null); // "Rephrase" waiting to be sent
   // Keyed by the id of the assistant message whose "Talk to a human" button was clicked
@@ -733,6 +778,8 @@ function ChatArea() {
     stuck?: { reason: StuckReason | null; steps_done: number; steps_total: number },
   ): Promise<boolean> => {
     setHandoffs((h) => ({ ...h, [messageId]: { status: "loading" } }));
+    const handedOffReply = history.find((m) => m.id === messageId);
+    const replyId = handedOffReply ? ratableReply(handedOffReply.content)?.id : undefined;
     try {
       const response = await fetch("/api/handoff", {
         method: "POST",
@@ -740,6 +787,7 @@ function ChatArea() {
         body: JSON.stringify({
           messages: history.map(({ role, content }) => ({ role, content })),
           ...(stuck ? { stuck } : {}),
+          ...(replyId ? { reply_id: replyId } : {}),
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -750,6 +798,10 @@ function ChatArea() {
         ...h,
         [messageId]: { status: "done", ticket: data.ticket, stored: !!data.stored },
       }));
+      // The ticket is now in the Queue: show it (below 1100px this switches to the Support team side)
+      notifyChanged();
+      setTab("queue");
+      setPane("team");
       return true;
     } catch (error) {
       setHandoffs((h) => ({
@@ -810,46 +862,6 @@ function ChatArea() {
       setTimeout(scrollToNewestMessage, 100);
     }
   }, [messages]);
-
-  useEffect(() => {
-    if (!config.includeLeftSidebar) {
-      // If LeftSidebar is not included, we need to handle the 'updateSidebar' event differently
-      const handleUpdateSidebar = (event: CustomEvent<ThinkingContent>) => {
-        console.log("LeftSidebar not included. Event data:", event.detail);
-        // You might want to handle this data differently when LeftSidebar is not present
-      };
-
-      window.addEventListener(
-        "updateSidebar" as any,
-        handleUpdateSidebar as EventListener,
-      );
-      return () =>
-        window.removeEventListener(
-          "updateSidebar" as any,
-          handleUpdateSidebar as EventListener,
-        );
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!config.includeRightSidebar) {
-      // If RightSidebar is not included, we need to handle the 'updateRagSources' event differently
-      const handleUpdateRagSources = (event: CustomEvent) => {
-        console.log("RightSidebar not included. RAG sources:", event.detail);
-        // You might want to handle this data differently when RightSidebar is not present
-      };
-
-      window.addEventListener(
-        "updateRagSources" as any,
-        handleUpdateRagSources as EventListener,
-      );
-      return () =>
-        window.removeEventListener(
-          "updateRagSources" as any,
-          handleUpdateRagSources as EventListener,
-        );
-    }
-  }, []);
 
   const decodeDebugData = (response: Response) => {
     const debugData = response.headers.get("X-Debug-Data");
@@ -927,6 +939,7 @@ function ChatArea() {
           })),
           model: selectedModel,
           escalation_level: escalationLevel,
+          demo_account: demoAccount,
           ...(retryOfId ? { retry_of: retryOfId } : {}),
         }),
       });
@@ -951,55 +964,39 @@ function ChatArea() {
       }
       console.log("⬅️ Received response from API:", data);
 
-      const sources = Array.isArray(data.rag_sources) ? data.rag_sources : [];
-      if (sources.length > 0) {
-        window.dispatchEvent(
-          new CustomEvent("updateRagSources", {
-            detail: {
-              sources,
-              query: userMessage.content,
-              debug: data.debug,
-            },
-          }),
-        );
-      }
-
       const readyToRender = performance.now();
       logDuration("Response Processing", readyToRender - responseReceived);
 
-      // Sources go to the sidebar only; keep them out of the stored (and re-sent) history
-      const { rag_sources: _sources, ...reply } = data;
+      // Trace, sources, cost and limits stay beside the message; only the reply is stored and re-sent
+      const { rag_sources: ragSources, trace, meta, claude_calls: claudeCalls, limits: _limits, approval, ...reply } = data;
+      const sourceNames: string[] = Array.isArray(ragSources)
+        ? [...new Set<string>(ragSources.map((src: { fileName?: string }) => src.fileName).filter((n: string | undefined): n is string => !!n))]
+        : [];
       const assistantMessage: Message = {
         id: crypto.randomUUID(),
         role: "assistant",
         content: JSON.stringify(reply),
+        meta: {
+          trace: Array.isArray(trace) ? trace : [],
+          sources: sourceNames,
+          model: meta?.model ?? null,
+          seconds: meta?.seconds ?? null,
+          cost_usd: meta?.cost_usd ?? null,
+          claude_calls: typeof claudeCalls === "number" ? claudeCalls : null,
+        },
       };
       setMessages((prevMessages) => {
         const newMessages = [...prevMessages];
         newMessages[newMessages.length - 1] = assistantMessage;
         return newMessages;
       });
+      // A refund request went to Approvals: refresh the console and show it
+      if (approval) {
+        notifyChanged();
+        setTab("approvals");
+      }
       if (data.redirect_to_agent?.should_redirect) {
         requestHandoff(assistantMessage.id, [...messages, userMessage, assistantMessage]);
-      }
-
-      const sidebarEvent = new CustomEvent("updateSidebar", {
-        detail: {
-          id: data.id,
-          content: data.thinking?.trim(),
-          user_mood: data.user_mood,
-          debug: data.debug,
-          matched_categories: data.matched_categories,
-        },
-      });
-      window.dispatchEvent(sidebarEvent);
-
-      if (data.redirect_to_agent && data.redirect_to_agent.should_redirect) {
-        window.dispatchEvent(
-          new CustomEvent("agentRedirectRequested", {
-            detail: data.redirect_to_agent,
-          }),
-        );
       }
     } catch (error) {
       console.error("Error fetching chat response:", error);
@@ -1079,7 +1076,7 @@ function ChatArea() {
   };
 
   return (
-    <Card className="flex-1 flex flex-col mb-4 mr-4 ml-4">
+    <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <CardContent className="flex-1 flex flex-col overflow-hidden pt-4 px-4 pb-0">
         <ConversationHeader
           selectedModel={selectedModel}
@@ -1087,15 +1084,7 @@ function ChatArea() {
           models={session.models}
           showAvatar={showAvatar}
           session={session}
-          leading={
-            <PolicyToggle value={escalationLevel} expanded={policyOpen} onToggle={() => setPolicyOpen((o) => !o)} />
-          }
-        />
-        <PolicySelector
-          value={escalationLevel}
-          onChange={setEscalationLevel}
-          disabled={isLoading}
-          expanded={policyOpen}
+          leading={<span className="text-xs text-muted-foreground">{DEMO_ACCOUNT_LABELS[demoAccount]}</span>}
         />
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.length === 0 ? (
@@ -1193,6 +1182,7 @@ function ChatArea() {
                         />
                       );
                     })()}
+                  {message.role === "assistant" && message.meta && <AnswerTrace meta={message.meta} />}
                   {/* Related questions: latest reply only, and not once the customer said they're still stuck */}
                   {message.role === "assistant" &&
                     index === messages.length - 1 &&

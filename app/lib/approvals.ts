@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import type { Account } from "./mock-accounts.ts";
 import { latestPlanPurchase } from "./mock-accounts.ts";
 import { checkRefundEligibility, daysBetween, type RefundCheck } from "./refund-rule.ts";
+import type { QueueTicket } from "./queue.ts";
 
 export const SANDBOX_TTL_DAYS = 7;
 
@@ -60,12 +61,16 @@ export interface ApprovalStore {
   saveApproval(approval: ApprovalRequest): Promise<void>; // insert or replace by id
   appendAudit(sandboxId: string, event: AuditEvent): Promise<void>;
   listAudit(sandboxId: string): Promise<AuditEvent[]>; // newest first
+  // The visitor's handed-over tickets (the Queue tab)
+  listTickets(sandboxId: string): Promise<QueueTicket[]>;
+  saveTicket(ticket: QueueTicket): Promise<void>; // insert or replace by id
 }
 
 /** In-memory store for local development and tests. Lost on restart. */
 export class MemoryApprovalStore implements ApprovalStore {
   private approvals = new Map<string, ApprovalRequest[]>();
   private audit = new Map<string, AuditEvent[]>();
+  private tickets = new Map<string, QueueTicket[]>();
   async listApprovals(sandboxId: string) {
     return [...(this.approvals.get(sandboxId) ?? [])];
   }
@@ -78,6 +83,13 @@ export class MemoryApprovalStore implements ApprovalStore {
   }
   async listAudit(sandboxId: string) {
     return [...(this.audit.get(sandboxId) ?? [])];
+  }
+  async listTickets(sandboxId: string) {
+    return [...(this.tickets.get(sandboxId) ?? [])];
+  }
+  async saveTicket(ticket: QueueTicket) {
+    const list = (this.tickets.get(ticket.sandbox_id) ?? []).filter((t) => t.id !== ticket.id);
+    this.tickets.set(ticket.sandbox_id, [ticket, ...list]);
   }
 }
 

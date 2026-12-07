@@ -25,6 +25,7 @@ import { AGENT_TOOLS, TOOL_NAMES, executeTool, type ToolContext, type ToolOutcom
 import { ACCOUNT_SEEDS } from "@/app/lib/mock-accounts";
 import { getApprovalStore } from "@/app/lib/approvals-redis";
 import { sandboxFor } from "@/app/lib/sandbox";
+import { replyCost } from "@/app/lib/pricing";
 import { after } from "next/server";
 
 // Opus replies can take ~10-20s; give the serverless function room beyond short platform defaults
@@ -359,6 +360,9 @@ export async function POST(req: Request) {
       ...(stoppedBy ? { stopped_by: stoppedBy } : {}),
     };
     console.log("💬 chat", debug);
+    // For "How this answer was made" under the reply
+    const cost = replyCost({ model: response.model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, turn: messages.filter((m) => m.role === "user").length });
+    const meta = { model: response.model, seconds: debug.total_seconds, cost_usd: cost.total_usd == null ? null : Number(cost.total_usd.toFixed(5)) };
 
     // Logged after the response is sent, so a slow or missing store never delays the reply
     const logReply = (reply: SupportResponse & { id: string }, refused: boolean) =>
@@ -400,7 +404,7 @@ export async function POST(req: Request) {
         true,
       );
       logReply(reply, false);
-      return send({ ...reply, trace, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
+      return send({ ...reply, trace, meta, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
     }
 
     if (response.stop_reason === "refusal") {
@@ -438,6 +442,7 @@ export async function POST(req: Request) {
         ...reply,
         ...(approval ? { approval: { id: approval.id, status: approval.status, plan: approval.plan } } : {}),
         trace,
+        meta,
         claude_calls: claudeCalls,
         rag_sources: rag.ragSources,
         limits: { remaining },

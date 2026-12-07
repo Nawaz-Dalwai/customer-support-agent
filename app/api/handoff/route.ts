@@ -4,6 +4,9 @@ import { z } from "zod/v4";
 import { clientIp, consumePublicHandoff, isOwner } from "@/app/lib/access";
 import { buildTicket, listTickets, saveTicket } from "@/app/lib/handoff";
 import { STUCK_REASONS } from "@/app/lib/feedback-reasons";
+import { getApprovalStore } from "@/app/lib/approvals-redis";
+import { toQueueTicket } from "@/app/lib/queue";
+import { sandboxFor } from "@/app/lib/sandbox";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +29,8 @@ const requestSchema = z.object({
     })
     .refine((s) => s.steps_done <= s.steps_total)
     .optional(),
+  // The bot reply that handed off, so the support team can mark the hand-off as not needed
+  reply_id: z.uuid().optional(),
 });
 
 export async function POST(req: Request) {
@@ -33,7 +38,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
-  const { messages, stuck } = parsed.data;
+  const { messages, stuck, reply_id: replyId } = parsed.data;
   if (!messages.some((m) => m.role === "user")) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
@@ -60,9 +65,21 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("Handoff ticket not stored:", error);
   }
-  console.log("🎫 Handoff ticket", { id: ticket.id, queue: ticket.queue, priority: ticket.priority, stored });
+  // Also into the visitor's own sandbox, where their Queue tab shows it
+  const sandbox = sandboxFor(req);
+  let queued = false;
+  try {
+    await getApprovalStore().saveTicket(toQueueTicket(ticket, sandbox.id, replyId ?? null));
+    queued = true;
+  } catch (error) {
+    console.error("Ticket not added to the sandbox queue:", error);
+  }
+  console.log("🎫 Handoff ticket", { id: ticket.id, queue: ticket.queue, priority: ticket.priority, stored, queued });
 
-  return Response.json({ ticket, stored });
+  return Response.json(
+    { ticket, stored: stored || queued },
+    sandbox.setCookie ? { headers: { "Set-Cookie": sandbox.setCookie } } : undefined,
+  );
 }
 
 export async function GET(req: Request) {

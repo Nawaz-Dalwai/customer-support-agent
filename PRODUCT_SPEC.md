@@ -365,6 +365,12 @@ refund request should reach Approvals). Results, Haiku 5.5, 7 December 2026:
 5. Layout and support-team view, following the design: split screen and the switch below
 1100px; Queue, Approvals, Settings (moved policy, refund rule), Insights; "How this answer was
 made" replacing the side panels.
+Built: `components/Workspace.tsx` (layout, role switch, shared state), `SupportConsole.tsx`
+(the four tabs), per-visitor tickets with reply, resolve and "not needed" (`app/lib/queue.ts`,
+`/api/tickets`), and the trace with model, time and cost under each reply. "This hand-off
+wasn't needed" moved from the customer to the Queue. Left for later: the three new Insights
+tiles and two sections (with step 8, as they read the traces); customer-side status lines and
+support-team replies in the chat (step 6).
 6. Per-visitor sandbox with 7-day expiry, sample tickets, polling while waiting; customer-side
 status and replies; the budget-reached message.
 7. Guided walkthrough (three scenarios plus the ineligible refund).

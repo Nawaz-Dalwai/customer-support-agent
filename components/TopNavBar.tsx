@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, Check, BarChart3, MessageSquare } from "lucide-react";
+import { Moon, Sun, Check, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -97,12 +97,15 @@ const TopNavBar = () => {
         </p>
       </div>
       <div className="flex items-center gap-2">
-        <Button variant="outline" asChild>
-          <Link href={onInsights ? "/" : "/insights"} className="gap-1.5">
-            {onInsights ? <MessageSquare className="h-4 w-4" /> : <BarChart3 className="h-4 w-4" />}
-            <span className="hidden sm:inline">{onInsights ? "Chat" : "Insights"}</span>
-          </Link>
-        </Button>
+        {/* Insights is a tab in the support-team console now; the old page links back to the demo */}
+        {onInsights && (
+          <Button variant="outline" asChild>
+            <Link href="/" className="gap-1.5">
+              <MessageSquare className="h-4 w-4" />
+              <span className="hidden sm:inline">Back to the demo</span>
+            </Link>
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline">

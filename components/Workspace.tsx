@@ -1,0 +1,63 @@
+"use client";
+
+// The page layout (PRODUCT_SPEC.md section 3.1): customer chat on the left and the support-team
+// console on the right at 1100px and wider; below that, a "Customer / Support team" switch shows
+// one side at a time, with a count of items waiting on the Support team side.
+import { cn } from "@/lib/utils";
+import ChatArea from "@/components/ChatArea";
+import SupportConsole from "@/components/SupportConsole";
+import { WorkspaceProvider, useWorkspace, type Pane } from "@/components/workspace-context";
+
+function RoleSwitch() {
+  const { pane, setPane, counts } = useWorkspace();
+  const waiting = counts.queue + counts.approvals;
+  const seg = (id: Pane) =>
+    cn(
+      "h-10 rounded-md text-sm font-medium transition-colors",
+      pane === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+    );
+  return (
+    <div role="tablist" aria-label="Choose a role" className="mx-4 mb-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 min-[1100px]:hidden">
+      <button role="tab" aria-selected={pane === "customer"} className={seg("customer")} onClick={() => setPane("customer")}>
+        Customer
+      </button>
+      <button role="tab" aria-selected={pane === "team"} className={seg("team")} onClick={() => setPane("team")}>
+        Support team
+        {waiting > 0 && (
+          <span className="ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">
+            {waiting}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function Panes() {
+  const { pane } = useWorkspace();
+  return (
+    <main className="flex min-h-0 flex-1 gap-4 px-4 pb-4">
+      <section
+        aria-label="Customer chat"
+        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", pane !== "customer" && "max-[1099px]:hidden")}
+      >
+        <ChatArea />
+      </section>
+      <section
+        aria-label="Support team console"
+        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", pane !== "team" && "max-[1099px]:hidden")}
+      >
+        <SupportConsole />
+      </section>
+    </main>
+  );
+}
+
+export default function Workspace() {
+  return (
+    <WorkspaceProvider>
+      <RoleSwitch />
+      <Panes />
+    </WorkspaceProvider>
+  );
+}

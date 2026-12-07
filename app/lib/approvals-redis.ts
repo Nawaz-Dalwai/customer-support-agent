@@ -9,12 +9,15 @@ import {
   type ApprovalStore,
   type AuditEvent,
 } from "@/app/lib/approvals";
+import type { QueueTicket } from "@/app/lib/queue";
 
 const TTL_SECONDS = SANDBOX_TTL_DAYS * 24 * 60 * 60;
 const MAX_APPROVALS = 50; // per sandbox
 const MAX_AUDIT = 200; // per sandbox
 const approvalsKey = (sandboxId: string) => `csa:sbx:${sandboxId}:approvals`;
 const auditKey = (sandboxId: string) => `csa:sbx:${sandboxId}:audit`;
+const ticketsKey = (sandboxId: string) => `csa:sbx:${sandboxId}:tickets`;
+const MAX_TICKETS = 20; // per sandbox; visitors can open 3 a day anyway
 
 const parse = <T,>(v: T | string): T => (typeof v === "string" ? (JSON.parse(v) as T) : v);
 
@@ -45,6 +48,20 @@ class RedisApprovalStore implements ApprovalStore {
   async listAudit(sandboxId: string): Promise<AuditEvent[]> {
     const raw = await this.redis.lrange<AuditEvent | string>(auditKey(sandboxId), 0, MAX_AUDIT - 1);
     return raw.map(parse<AuditEvent>);
+  }
+
+  async listTickets(sandboxId: string): Promise<QueueTicket[]> {
+    const raw = (await this.redis.hvals(ticketsKey(sandboxId))) as (QueueTicket | string)[];
+    return raw.map(parse<QueueTicket>);
+  }
+
+  async saveTicket(ticket: QueueTicket): Promise<void> {
+    const key = ticketsKey(ticket.sandbox_id);
+    if ((await this.redis.hlen(key)) >= MAX_TICKETS && !(await this.redis.hexists(key, ticket.id))) {
+      throw new Error("Too many tickets in this sandbox");
+    }
+    await this.redis.hset(key, { [ticket.id]: JSON.stringify(ticket) });
+    await this.redis.expire(key, TTL_SECONDS);
   }
 }
 
