@@ -9,7 +9,7 @@ import SupportConsole from "@/components/SupportConsole";
 import { WorkspaceProvider, useWorkspace, type Pane } from "@/components/workspace-context";
 
 function RoleSwitch() {
-  const { pane, setPane, counts } = useWorkspace();
+  const { pane, setPane, counts, customerUpdated } = useWorkspace();
   const waiting = counts.queue + counts.approvals;
   const seg = (id: Pane) =>
     cn(
@@ -20,6 +20,7 @@ function RoleSwitch() {
     <div role="tablist" aria-label="Choose a role" className="mx-4 mb-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 min-[1100px]:hidden">
       <button role="tab" aria-selected={pane === "customer"} className={seg("customer")} onClick={() => setPane("customer")}>
         Customer
+        {customerUpdated && <span className="text-xs font-medium text-green-700 dark:text-green-400"> · updated</span>}
       </button>
       <button role="tab" aria-selected={pane === "team"} className={seg("team")} onClick={() => setPane("team")}>
         Support team

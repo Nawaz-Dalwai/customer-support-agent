@@ -3,23 +3,22 @@
 // The support-team side (PRODUCT_SPEC.md section 3.3): Queue, Approvals, Insights, Settings.
 // In this demo the visitor plays the support team, so everything here is scoped to their own
 // sandbox. Nothing here moves money: approving a refund changes a demo record only.
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Headphones, Inbox, ShieldCheck, BarChart3, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import InsightsView from "@/components/InsightsView";
-import { useWorkspace, type ConsoleTab } from "@/components/workspace-context";
+import { useWorkspace, type Approval, type ConsoleTab, type Ticket } from "@/components/workspace-context";
 import { ESCALATION_LEVELS, ESCALATION_LEVEL_IDS, type EscalationLevel } from "@/app/lib/escalation-levels";
 import tradeoffs from "@/app/lib/escalation-tradeoffs.json";
-import type { ApprovalRequest, AuditEvent, RejectReason } from "@/app/lib/approvals";
-import type { QueueTicket } from "@/app/lib/queue";
+import type { AuditEvent, RejectReason } from "@/app/lib/approvals";
+import type { TicketAction } from "@/app/lib/queue";
+import { sampleHistory } from "@/app/lib/sample-queue";
 
 // Kept in step with REJECT_REASONS in app/lib/approvals.ts (that module is server-only)
 const REJECT_REASONS: RejectReason[] = ["Needs more information", "Looks like misuse", "Already resolved another way", "Other"];
 
-type Approval = Omit<ApprovalRequest, "sandbox_id">;
-type Ticket = Omit<QueueTicket, "sandbox_id">;
 
 // ---- Small shared pieces ---------------------------------------------------------------
 const BADGE = {
@@ -58,7 +57,7 @@ const PRIORITY: Record<Ticket["priority"], { label: string; kind: keyof typeof B
   normal: { label: "Normal", kind: "n" },
 };
 
-function TicketCard({ ticket, onChanged }: { ticket: Ticket; onChanged: () => void }) {
+function TicketCard({ ticket, onChanged, onSample }: { ticket: Ticket; onChanged: () => void; onSample: (id: string, act: TicketAction) => void }) {
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,6 +67,14 @@ function TicketCard({ ticket, onChanged }: { ticket: Ticket; onChanged: () => vo
   const act = async (body: Record<string, unknown>) => {
     setBusy(true);
     setError(null);
+    if (ticket.sample) {
+      // Samples live in this browser only
+      onSample(ticket.id, body as unknown as TicketAction);
+      setReplying(false);
+      setText("");
+      setBusy(false);
+      return;
+    }
     try {
       await send("/api/tickets", "PATCH", { id: ticket.id, ...body });
       // "Not needed" also goes on the bot reply's record, where Insights counts unneeded hand-offs
@@ -85,7 +92,7 @@ function TicketCard({ ticket, onChanged }: { ticket: Ticket; onChanged: () => vo
   };
 
   return (
-    <div className={cn("flex flex-col gap-2.5 rounded-xl border p-3.5", open ? "border-primary" : "opacity-70")}>
+    <div className={cn("flex flex-col gap-2.5 rounded-xl border p-3.5", open && !ticket.sample && "border-primary", !open && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge kind={PRIORITY[ticket.priority].kind}>{PRIORITY[ticket.priority].label}</Badge>
         <span className="text-xs text-muted-foreground">
@@ -93,7 +100,7 @@ function TicketCard({ ticket, onChanged }: { ticket: Ticket; onChanged: () => vo
         </span>
         {!open && <Badge kind="ok">Resolved</Badge>}
         {ticket.unneeded && <Badge kind="n">Marked not needed</Badge>}
-        <span className="ml-auto rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">Yours</span>
+        <span className="ml-auto rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">{ticket.sample ? "Sample" : "Yours"}</span>
       </div>
       <p className="text-sm font-medium">{ticket.summary}</p>
       <div className="grid grid-cols-3 gap-2 text-xs">
@@ -172,8 +179,10 @@ function TicketCard({ ticket, onChanged }: { ticket: Ticket; onChanged: () => vo
   );
 }
 
-function QueueTab({ tickets, error, onChanged }: { tickets: Ticket[] | null; error: string | null; onChanged: () => void }) {
+function QueueTab() {
+  const { tickets, queueError: error, reload: onChanged, actOnSample } = useWorkspace();
   const open = (tickets ?? []).filter((t) => t.status === "open").length;
+  const own = (tickets ?? []).filter((t) => !t.sample);
   return (
     <>
       <div className="flex items-baseline justify-between">
@@ -181,12 +190,12 @@ function QueueTab({ tickets, error, onChanged }: { tickets: Ticket[] | null; err
         <span className="text-xs text-muted-foreground">{open} open</span>
       </div>
       <ErrorLine text={error} />
-      {tickets && tickets.length === 0 && (
+      {tickets && own.length === 0 && (
         <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No tickets yet. When the bot hands a conversation over, or you ask for a person, it lands here.
+          No tickets of yours yet. When the bot hands a conversation over, or you ask for a person, it lands here.
         </div>
       )}
-      {tickets?.map((t) => <TicketCard key={t.id} ticket={t} onChanged={onChanged} />)}
+      {tickets?.map((t) => <TicketCard key={t.id} ticket={t} onChanged={onChanged} onSample={actOnSample} />)}
     </>
   );
 }
@@ -315,9 +324,12 @@ const HISTORY: Partial<Record<AuditEvent["type"], { label: string; kind: keyof t
   decision_refused: { label: "Can't approve", kind: "n" },
 };
 
-function ApprovalsTab({ approvals, audit, error, onChanged }: { approvals: Approval[] | null; audit: AuditEvent[]; error: string | null; onChanged: () => void }) {
+const SAMPLE_HISTORY = sampleHistory();
+
+function ApprovalsTab() {
+  const { approvals, audit, approvalsError: error, reload: onChanged } = useWorkspace();
   const pending = (approvals ?? []).filter((a) => a.status === "pending");
-  const history = audit.filter((e) => HISTORY[e.type]);
+  const history: (AuditEvent & { sample?: true })[] = [...audit.filter((e) => HISTORY[e.type]), ...SAMPLE_HISTORY];
   return (
     <>
       <ErrorLine text={error} />
@@ -334,15 +346,14 @@ function ApprovalsTab({ approvals, audit, error, onChanged }: { approvals: Appro
         <span className="text-xs text-muted-foreground">Every decision is kept in the audit log</span>
       </div>
       <div className="overflow-hidden rounded-xl border">
-        {history.length === 0 && <div className="px-3 py-2.5 text-sm text-muted-foreground">Nothing yet.</div>}
         {history.map((e, i) => (
           <div key={`${e.at}-${i}`} className="flex items-center gap-2.5 border-b px-3 py-2.5 text-sm last:border-b-0">
             <Badge kind={HISTORY[e.type]!.kind}>{HISTORY[e.type]!.label}</Badge>
             <span className="min-w-0 flex-1">
-              Refund · account {e.account_id}
-              {e.actor === "support_team" && e.type !== "decision_refused" ? " · by you" : ""} · {e.detail.replace(/^Not eligible: /, "rule failed: ")}
+              {e.sample ? "Sample · " : ""}Refund · account {e.account_id}
+              {e.actor === "support_team" && e.type !== "decision_refused" && !e.sample ? " · by you" : ""} · {e.detail.replace(/^Not eligible: /, "rule failed: ")}
             </span>
-            <span className="whitespace-nowrap text-xs text-muted-foreground">{ago(e.at)}</span>
+            <span className="whitespace-nowrap text-xs text-muted-foreground">{e.sample ? "sample" : ago(e.at)}</span>
           </div>
         ))}
       </div>
@@ -447,40 +458,7 @@ const TABS: { id: ConsoleTab; label: string; Icon: typeof Inbox }[] = [
 ];
 
 export default function SupportConsole() {
-  const { tab, setTab, version, counts, setCounts } = useWorkspace();
-  const [tickets, setTickets] = useState<Ticket[] | null>(null);
-  const [approvals, setApprovals] = useState<Approval[] | null>(null);
-  const [audit, setAudit] = useState<AuditEvent[]>([]);
-  const [queueError, setQueueError] = useState<string | null>(null);
-  const [approvalsError, setApprovalsError] = useState<string | null>(null);
-  const [reloads, setReloads] = useState(0);
-  const reload = useCallback(() => setReloads((n) => n + 1), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async <T,>(url: string): Promise<T> => {
-      const res = await fetch(url, { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
-      return data as T;
-    };
-    load<{ tickets: Ticket[] }>("/api/tickets")
-      .then((d) => !cancelled && (setTickets(d.tickets), setQueueError(null)))
-      .catch((e: Error) => !cancelled && setQueueError(e.message));
-    load<{ approvals: Approval[]; audit: AuditEvent[] }>("/api/approvals")
-      .then((d) => !cancelled && (setApprovals(d.approvals), setAudit(d.audit), setApprovalsError(null)))
-      .catch((e: Error) => !cancelled && setApprovalsError(e.message));
-    return () => {
-      cancelled = true;
-    };
-  }, [version, reloads]);
-
-  // Counts for the tabs and the role switch
-  useEffect(() => {
-    const queue = (tickets ?? []).filter((t) => t.status === "open").length;
-    const pending = (approvals ?? []).filter((a) => a.status === "pending").length;
-    if (queue !== counts.queue || pending !== counts.approvals) setCounts({ queue, approvals: pending });
-  }, [tickets, approvals, counts, setCounts]);
+  const { tab, setTab, counts } = useWorkspace();
 
   const count: Partial<Record<ConsoleTab, number>> = { queue: counts.queue, approvals: counts.approvals };
 
@@ -515,8 +493,8 @@ export default function SupportConsole() {
         </div>
       </div>
       <div className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto", tab === "insights" ? "pt-4" : "p-4")}>
-        {tab === "queue" && <QueueTab tickets={tickets} error={queueError} onChanged={reload} />}
-        {tab === "approvals" && <ApprovalsTab approvals={approvals} audit={audit} error={approvalsError} onChanged={reload} />}
+        {tab === "queue" && <QueueTab />}
+        {tab === "approvals" && <ApprovalsTab />}
         {tab === "insights" && <InsightsView />}
         {tab === "settings" && <SettingsTab />}
       </div>

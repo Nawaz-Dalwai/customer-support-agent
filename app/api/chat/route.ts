@@ -26,6 +26,7 @@ import { ACCOUNT_SEEDS } from "@/app/lib/mock-accounts";
 import { getApprovalStore } from "@/app/lib/approvals-redis";
 import { sandboxFor } from "@/app/lib/sandbox";
 import { replyCost } from "@/app/lib/pricing";
+import { describeSupportRecords } from "@/app/lib/support-records";
 import { after } from "next/server";
 
 // Opus replies can take ~10-20s; give the serverless function room beyond short platform defaults
@@ -65,6 +66,8 @@ const requestSchema = z.object({
   demo_account: z.string().max(8).default("A12"),
   // Owner-only test hook: make this tool fail, to check the retry-then-hand-off path
   debug_fail_tool: z.enum(TOOL_NAMES as [string, ...string[]]).optional(),
+  // Owner-only test hook: answer as if the monthly Claude budget were used up (no Claude call)
+  debug_budget_reached: z.boolean().optional(),
 });
 
 // ---- Structured output: Claude's reply must match this schema ----------------------------
@@ -176,11 +179,15 @@ export async function POST(req: Request) {
     retry_of: retryOf,
     demo_account: demoAccount,
     debug_fail_tool: debugFailTool,
+    debug_budget_reached: debugBudgetReached,
   } = parsedRequest.data;
 
   // Owner (signed-in browser): any allowed model, no limits. Public visitors: Haiku only,
   // short messages, and a per-IP request quota - all enforced here, not just in the UI.
   const owner = isOwner(req);
+  if (owner && debugBudgetReached) {
+    return send({ ...fallbackReply(USAGE_LIMIT_MESSAGE, "Simulated usage limit"), budget_reached: true }, 503);
+  }
   const accountAllowed = owner ? SEED_ACCOUNT_IDS.includes(demoAccount) : (DEMO_ACCOUNTS as readonly string[]).includes(demoAccount);
   if (!accountAllowed) {
     return send({ error: "Unknown demo account" }, 400);
@@ -252,13 +259,23 @@ export async function POST(req: Request) {
   // 3. Ask Claude for a structured reply. Claude may first call read-only tools on the visitor's
   //    own mock account; each round's results go back to it until it answers. On the last allowed
   //    call tools are switched off, so the loop always ends with a structured reply or a hand-off.
+  // What the support team has done for this visitor (refund decisions, ticket replies), from the
+  // store, so the bot can answer "was my refund approved?" without trusting the browser's history
+  const approvalStore = getApprovalStore();
+  let supportRecords: string | null = null;
+  try {
+    const [sbxApprovals, sbxTickets] = await Promise.all([approvalStore.listApprovals(sandbox.id), approvalStore.listTickets(sandbox.id)]);
+    supportRecords = describeSupportRecords(sbxApprovals, sbxTickets, demoAccount);
+  } catch (error) {
+    console.error("Support records not loaded:", error);
+  }
   const visitorIp = clientIp(req);
   const toolCtx: ToolContext = {
     accountId: demoAccount,
     now: new Date(),
     ...(owner && debugFailTool ? { failTool: debugFailTool } : {}),
     sandboxId: sandbox.id,
-    store: getApprovalStore(),
+    store: approvalStore,
     customerMessage: latest.content,
     // Visitors: 3 refund requests a day. Owner: unlimited.
     allowRefundRequest: owner ? undefined : async () => (await consumePublicRefundRequest(visitorIp)).allowed,
@@ -286,6 +303,7 @@ export async function POST(req: Request) {
           system: [
             { type: "text", text: systemInstructions(escalationLevel) },
             { type: "text", text: articlesBlock },
+            ...(supportRecords ? [{ type: "text" as const, text: supportRecords }] : []),
           ],
           messages: conversation,
           tools: AGENT_TOOLS,
@@ -469,6 +487,7 @@ export async function POST(req: Request) {
     } else {
       console.error("Chat route error:", error);
     }
-    return send(fallbackReply(message, "Error during message generation"), status);
+    // budget_reached tells the page to pause the chat until the 1st (PRODUCT_SPEC.md section 3.2)
+    return send({ ...fallbackReply(message, "Error during message generation"), ...(status === 503 ? { budget_reached: true } : {}) }, status);
   }
 }

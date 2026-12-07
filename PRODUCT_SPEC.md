@@ -373,6 +373,15 @@ tiles and two sections (with step 8, as they read the traces); customer-side sta
 support-team replies in the chat (step 6).
 6. Per-visitor sandbox with 7-day expiry, sample tickets, polling while waiting; customer-side
 status and replies; the budget-reached message.
+Built: the sandbox came with step 3. Tickets and refund requests are shared by both sides
+(`components/workspace-context.tsx`), reloaded every 10 seconds while something is waiting
+(tab visible, at most 10 minutes after the last activity). Under the reply that created a
+request or ticket, the customer sees the support team's replies and a status line. The bot
+learns what the support team did from the server's own records (`app/lib/support-records.ts`),
+not from the browser's history, so it can say a refund was approved. Two sample tickets and two
+sample history rows live in the browser only. When the Claude spend limit is hit, the chat shows
+"The demo is paused until the 1st" for the rest of the month; owners can test this with
+`debug_budget_reached`.
 7. Guided walkthrough (three scenarios plus the ineligible refund).
 8. Traces; live-Haiku answer eval with spot-checks.
 9. README update; then the case-study page (O8).

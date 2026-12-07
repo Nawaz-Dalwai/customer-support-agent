@@ -18,6 +18,9 @@ import {
   Send,
   Bot,
   CircleCheck,
+  CircleX,
+  Clock,
+  PauseCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HandoffTicket } from "@/app/lib/handoff";
@@ -28,7 +31,7 @@ import {
   type StuckReason,
 } from "@/app/lib/feedback-reasons";
 import { STARTER_QUESTIONS } from "@/app/lib/starter-questions";
-import { useWorkspace, DEMO_ACCOUNT_LABELS } from "@/components/workspace-context";
+import { useWorkspace, DEMO_ACCOUNT_LABELS, type Approval, type Ticket } from "@/components/workspace-context";
 import "highlight.js/styles/atom-one-dark.css";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -544,6 +547,7 @@ type AnswerMeta = {
   seconds: number | null;
   cost_usd: number | null;
   claude_calls: number | null;
+  approval_id?: string; // a refund request this reply sent to Approvals
 };
 
 interface Message {
@@ -555,6 +559,64 @@ interface Message {
 
 const stepTime = (t: TraceStep) =>
   t.seconds != null ? `${t.seconds.toFixed(1)}s` : t.ms != null ? `${(t.ms / 1000).toFixed(1)}s` : "";
+
+// ---- What the support team did, as the customer sees it (PRODUCT_SPEC.md section 3.2) ----------
+type StatusKind = "wait" | "ok" | "bad";
+type TeamUpdates = { notes: { at: string; text: string }[]; statuses: { kind: StatusKind; text: string }[] };
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+function teamUpdates(approval: Approval | undefined, ticket: Ticket | undefined): TeamUpdates {
+  const out: TeamUpdates = { notes: [], statuses: [] };
+  if (approval) {
+    const at = approval.decided_at ?? approval.created_at;
+    if (approval.status === "pending") out.statuses.push({ kind: "wait", text: "Waiting for the support team" });
+    if (approval.status === "approved") {
+      out.notes.push({ at, text: "Good news: your refund has been approved. Demo: no real refund is issued." });
+      out.statuses.push({ kind: "ok", text: "Approved: refund recorded (demo)" });
+    }
+    if (approval.status === "rejected") {
+      const reason = lower(approval.reject_reason ?? "Other");
+      out.notes.push({ at, text: `We can't approve this refund right now. Reason: ${reason}. Reply here if you'd like to talk it through.` });
+      out.statuses.push({ kind: "bad", text: `Rejected: ${reason}` });
+    }
+  }
+  if (ticket) {
+    out.notes.push(...ticket.replies);
+    out.statuses.push(
+      ticket.status === "resolved"
+        ? { kind: "ok", text: "Resolved" }
+        : { kind: "wait", text: ticket.replies.length ? "Support team replied" : "Waiting for the support team" },
+    );
+  }
+  return out;
+}
+
+const STATUS_STYLE: Record<StatusKind, string> = {
+  wait: "bg-yellow-50 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-200",
+  ok: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
+  bad: "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-300",
+};
+
+const TeamUpdatesView = ({ updates }: { updates: TeamUpdates }) => {
+  if (!updates.notes.length && !updates.statuses.length) return null;
+  return (
+    <div className="mt-2 space-y-2 pl-10">
+      {updates.notes.map((n, i) => (
+        <div key={`${n.at}-${i}`} className="max-w-[65%] rounded-md border p-3 text-sm">
+          <div className="mb-0.5 text-xs font-semibold">Support team</div>
+          <p className="whitespace-pre-wrap">{n.text}</p>
+        </div>
+      ))}
+      {updates.statuses.map((st, i) => (
+        <div key={i} role="status" className={cn("flex max-w-[65%] items-center gap-2 rounded-md px-3 py-2 text-sm font-medium", STATUS_STYLE[st.kind])}>
+          {st.kind === "ok" ? <CircleCheck className="h-4 w-4" /> : st.kind === "bad" ? <CircleX className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+          {st.text}
+        </div>
+      ))}
+    </div>
+  );
+};
 
 // Collapsed under each bot reply: each step in order, the help articles used, model, time and cost
 const AnswerTrace = ({ meta }: { meta: AnswerMeta }) => {
@@ -712,7 +774,26 @@ function ChatArea() {
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_ID);
   const [showAvatar, setShowAvatar] = useState(false);
   const [session, setSession] = useState<SessionInfo>(PUBLIC_SESSION);
-  const { escalationLevel, demoAccount, notifyChanged, setTab, setPane } = useWorkspace();
+  const { escalationLevel, demoAccount, reload, setTab, setPane, approvals, tickets } = useWorkspace();
+  const updatesFor = (message: Message) =>
+    teamUpdates(
+      message.meta?.approval_id ? approvals?.find((a) => a.id === message.meta?.approval_id) : undefined,
+      (() => {
+        const h = handoffs[message.id];
+        return h?.status === "done" ? tickets?.find((t) => t.id === h.ticket.id && !t.sample) : undefined;
+      })(),
+    );
+
+  // When the monthly Claude budget is used up, the chat pauses until the 1st (remembered per month)
+  const thisMonth = () => new Date().toISOString().slice(0, 7);
+  const [budgetOut, setBudgetOut] = useState(false);
+  useEffect(() => {
+    setBudgetOut(localStorage.getItem("csa-budget-paused") === thisMonth());
+  }, []);
+  const pauseForBudget = () => {
+    localStorage.setItem("csa-budget-paused", thisMonth());
+    setBudgetOut(true);
+  };
   const [retried, setRetried] = useState<Record<string, true>>({}); // reply ids where "Try again" was used
   const [pendingRetryOf, setPendingRetryOf] = useState<string | null>(null); // "Rephrase" waiting to be sent
   // Keyed by the id of the assistant message whose "Talk to a human" button was clicked
@@ -799,7 +880,7 @@ function ChatArea() {
         [messageId]: { status: "done", ticket: data.ticket, stored: !!data.stored },
       }));
       // The ticket is now in the Queue: show it (below 1100px this switches to the Support team side)
-      notifyChanged();
+      reload();
       setTab("queue");
       setPane("team");
       return true;
@@ -843,7 +924,8 @@ function ChatArea() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const outOfQuestions = !session.owner && session.remaining === 0;
+  // Out of questions for today, or the demo is paused for the month: the prompts and the box are off
+  const outOfQuestions = (!session.owner && session.remaining === 0) || budgetOut;
 
   useEffect(() => {
     console.log("🔍 Messages changed! Count:", messages.length);
@@ -933,10 +1015,8 @@ function ChatArea() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: [...messages, userMessage].map(({ role, content }) => ({
-            role,
-            content,
-          })),
+          // The bot learns what the support team did from the server's records, not from here
+          messages: [...messages, userMessage].map(({ role, content }) => ({ role, content })),
           model: selectedModel,
           escalation_level: escalationLevel,
           demo_account: demoAccount,
@@ -957,6 +1037,7 @@ function ChatArea() {
       ) {
         setSession((s) => ({ ...s, remaining: data.limits.remaining }));
       }
+      if (data?.budget_reached) pauseForBudget();
       if (!response.ok || !data.response) {
         throw new Error(
           data.response || `API request failed with status ${response.status}`,
@@ -983,6 +1064,7 @@ function ChatArea() {
           seconds: meta?.seconds ?? null,
           cost_usd: meta?.cost_usd ?? null,
           claude_calls: typeof claudeCalls === "number" ? claudeCalls : null,
+          ...(approval?.id ? { approval_id: approval.id } : {}),
         },
       };
       setMessages((prevMessages) => {
@@ -992,7 +1074,7 @@ function ChatArea() {
       });
       // A refund request went to Approvals: refresh the console and show it
       if (approval) {
-        notifyChanged();
+        reload();
         setTab("approvals");
       }
       if (data.redirect_to_agent?.should_redirect) {
@@ -1183,6 +1265,7 @@ function ChatArea() {
                       );
                     })()}
                   {message.role === "assistant" && message.meta && <AnswerTrace meta={message.meta} />}
+                  {message.role === "assistant" && <TeamUpdatesView updates={updatesFor(message)} />}
                   {/* Related questions: latest reply only, and not once the customer said they're still stuck */}
                   {message.role === "assistant" &&
                     index === messages.length - 1 &&
@@ -1201,6 +1284,18 @@ function ChatArea() {
         </div>
       </CardContent>
 
+      {budgetOut ? (
+        <div role="status" className="flex items-start gap-2.5 border-t bg-muted px-4 py-3.5 text-sm">
+          <PauseCircle className="mt-0.5 h-[18px] w-[18px] flex-none" aria-hidden="true" />
+          <div>
+            <div className="font-semibold">The demo is paused until the 1st</div>
+            <div className="text-muted-foreground">
+              This demo has reached its monthly AI usage limit, so I can&apos;t answer right now. The support-team side still
+              works with the sample tickets.
+            </div>
+          </div>
+        </div>
+      ) : (
       <CardFooter className="p-4 pt-0">
         <form
           onSubmit={handleSubmit}
@@ -1248,6 +1343,7 @@ function ChatArea() {
           </div>
         </form>
       </CardFooter>
+      )}
     </Card>
   );
 }
