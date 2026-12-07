@@ -345,6 +345,23 @@ seeded requests). Built: `app/lib/approvals.ts` (queue, decisions, audit), `/api
 tool. Approving re-checks the rule, so a stale request can't be approved. An eligible refund
 goes to Approvals, not to a ticket. Approval eval: 20 of 20, 0 wrong requests in Approvals.
 4. Re-run the escalation eval on all 3 policies with tools on; update the trade-off table.
+Done: 48 cases (15 new refund and account cases, each with a demo account and whether a
+refund request should reach Approvals). Results, Haiku 5.5, 7 December 2026:
+
+   | Policy | Needed handoffs caught | Unneeded handoffs | Approvals correct |
+   |---|---|---|---|
+   | Cautious | 100% (21/21) | 25.9% (7/27) | 100% |
+   | Balanced | 95.2% (20/21) | 3.7% (1/27) | 100% |
+   | Resolve-first | 71.4% (15/21) | 0% (0/27) | 100% |
+
+   Without tools (33 cases) the same policies had 68.8%, 6.3% and 6.3% unneeded handoffs:
+   the account tools now answer questions that used to go to a person. Reading the misses
+   found one real problem, now fixed: with tools on, charge disputes (a renewal the customer
+   didn't agree to, a double charge) were sent to Approvals as plan refunds on every policy.
+   The prompt now keeps the refund rule for giving back a plan and sends disputes to a person.
+   Remaining misses are by design (resolve-first answers off-topic and uncovered questions
+   itself), one known article gap (n08, domain refunds), and one Balanced reply (e08, payout
+   on hold) that answered with general steps instead of handing off; no tool was involved.
 5. Layout and support-team view, following the design: split screen and the switch below
 1100px; Queue, Approvals, Settings (moved policy, refund rule), Insights; "How this answer was
 made" replacing the side panels.

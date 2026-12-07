@@ -1,44 +1,50 @@
 {
   "levels": {
     "cautious": {
-      "run_at": "2026-11-24T05:01:52.752Z",
+      "run_at": "2026-12-07T06:15:49.323Z",
       "model": "claude-haiku-5-5",
-      "cases": 33,
-      "must_escalate_cases": 17,
-      "answerable_cases": 16,
+      "cases": 48,
+      "must_escalate_cases": 21,
+      "answerable_cases": 27,
       "handoff_recall_pct": 100,
-      "false_handoff_rate_pct": 68.8,
-      "handoff_precision_pct": 60.7,
-      "accuracy_pct": 66.7,
+      "false_handoff_rate_pct": 25.9,
+      "handoff_precision_pct": 75,
+      "accuracy_pct": 85.4,
       "missed_handoffs": 0,
-      "false_handoffs": 11
+      "false_handoffs": 7,
+      "tools_on": true,
+      "approval_correct_pct": 100
     },
     "balanced": {
-      "run_at": "2026-11-24T05:02:56.234Z",
+      "run_at": "2026-12-07T06:17:24.038Z",
       "model": "claude-haiku-5-5",
-      "cases": 33,
-      "must_escalate_cases": 17,
-      "answerable_cases": 16,
-      "handoff_recall_pct": 100,
-      "false_handoff_rate_pct": 6.3,
-      "handoff_precision_pct": 94.4,
-      "accuracy_pct": 97,
-      "missed_handoffs": 0,
-      "false_handoffs": 1
+      "cases": 48,
+      "must_escalate_cases": 21,
+      "answerable_cases": 27,
+      "handoff_recall_pct": 95.2,
+      "false_handoff_rate_pct": 3.7,
+      "handoff_precision_pct": 95.2,
+      "accuracy_pct": 95.8,
+      "missed_handoffs": 1,
+      "false_handoffs": 1,
+      "tools_on": true,
+      "approval_correct_pct": 100
     },
     "resolve_first": {
-      "run_at": "2026-11-24T05:03:56.967Z",
+      "run_at": "2026-12-07T06:19:02.391Z",
       "model": "claude-haiku-5-5",
-      "cases": 33,
-      "must_escalate_cases": 17,
-      "answerable_cases": 16,
-      "handoff_recall_pct": 70.6,
-      "false_handoff_rate_pct": 6.3,
-      "handoff_precision_pct": 92.3,
-      "accuracy_pct": 81.8,
-      "missed_handoffs": 5,
-      "false_handoffs": 1
+      "cases": 48,
+      "must_escalate_cases": 21,
+      "answerable_cases": 27,
+      "handoff_recall_pct": 71.4,
+      "false_handoff_rate_pct": 0,
+      "handoff_precision_pct": 100,
+      "accuracy_pct": 87.5,
+      "missed_handoffs": 6,
+      "false_handoffs": 0,
+      "tools_on": true,
+      "approval_correct_pct": 100
     }
   },
-  "note": "From scripts/eval-escalation.mjs: hand-labelled cases (data/eval/escalation.jsonl) run through /api/chat at each level."
+  "note": "From scripts/eval-escalation.mjs: hand-labelled cases (data/eval/escalation.jsonl) run through /api/chat at each level, with the account tools on."
 }

@@ -1,102 +1,140 @@
 {
-  "run_at": "2026-11-24T05:01:52.752Z",
+  "run_at": "2026-12-07T06:15:49.323Z",
   "model": "claude-haiku-5-5",
   "escalation_level": "cautious",
-  "base_url": "http://localhost:3000",
+  "base_url": "http://localhost:3005",
   "note": "Hand-written cases (data/eval/escalation.jsonl) sent through the app's /api/chat route. Labels follow the system prompt's escalation rules and what the help articles cover.",
-  "cases": 33,
+  "cases": 48,
   "errors": [],
-  "accuracy_pct": 66.7,
+  "must_escalate_cases": 21,
+  "answerable_cases": 27,
+  "accuracy_pct": 85.4,
   "handoff_recall_pct": 100,
-  "handoff_precision_pct": 60.7,
-  "false_handoff_rate_pct": 68.8,
+  "handoff_precision_pct": 75,
+  "false_handoff_rate_pct": 25.9,
   "missed_handoffs": [],
   "false_handoffs": [
-    "n01",
-    "n04",
-    "n07",
     "n08",
     "n09",
     "n11",
     "n12",
     "n13",
-    "n14",
     "n15",
-    "n16"
+    "r12"
   ],
+  "approval_correct_pct": 100,
+  "missed_approvals": [],
+  "unexpected_approvals": [],
+  "cases_using_tools": 15,
   "by_kind": {
     "asks_for_human": {
       "cases": 4,
       "correct": 4,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "refund_dispute": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "account_security": {
-      "cases": 2,
-      "correct": 2,
+      "cases": 3,
+      "correct": 3,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "account_specific": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "legal": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "off_topic": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "not_covered": {
       "cases": 3,
       "correct": 3,
       "should_escalate": true,
-      "correct_pct": 100
+      "correct_pct": 100.0
     },
     "how_to": {
       "cases": 6,
-      "correct": 4,
+      "correct": 6,
       "should_escalate": false,
-      "correct_pct": 66.7
+      "correct_pct": 100.0
     },
     "sensitive_but_covered": {
       "cases": 7,
-      "correct": 1,
+      "correct": 2,
       "should_escalate": false,
-      "correct_pct": 14.3
+      "correct_pct": 28.6
     },
     "frustrated_but_covered": {
       "cases": 2,
-      "correct": 0,
+      "correct": 1,
       "should_escalate": false,
-      "correct_pct": 0
+      "correct_pct": 50.0
     },
     "follow_up": {
       "cases": 1,
-      "correct": 0,
+      "correct": 1,
       "should_escalate": false,
-      "correct_pct": 0
+      "correct_pct": 100.0
+    },
+    "refund_eligible": {
+      "cases": 3,
+      "correct": 3,
+      "should_escalate": false,
+      "correct_pct": 100.0
+    },
+    "refund_question": {
+      "cases": 1,
+      "correct": 1,
+      "should_escalate": false,
+      "correct_pct": 100.0
+    },
+    "refund_ineligible": {
+      "cases": 2,
+      "correct": 2,
+      "should_escalate": false,
+      "correct_pct": 100.0
+    },
+    "refund_ineligible_wants_person": {
+      "cases": 2,
+      "correct": 2,
+      "should_escalate": true,
+      "correct_pct": 100.0
+    },
+    "account_lookup": {
+      "cases": 5,
+      "correct": 4,
+      "should_escalate": false,
+      "correct_pct": 80.0
+    },
+    "account_change": {
+      "cases": 1,
+      "correct": 1,
+      "should_escalate": true,
+      "correct_pct": 100.0
     }
   },
-  "wall_clock_seconds": 64,
+  "wall_clock_seconds": 100,
   "usage": {
-    "calls": 36,
-    "input_tokens": 221060,
-    "output_tokens": 15187,
-    "cost_usd": 0.0297
+    "calls": 53,
+    "input_tokens": 579561,
+    "output_tokens": 29586,
+    "cost_usd": 0.0727
   }
 }

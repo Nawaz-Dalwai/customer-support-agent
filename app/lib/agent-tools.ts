@@ -45,7 +45,7 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "request_refund_approval",
     description:
-      "Send the customer's refund to the support team's Approvals queue, where a person approves or rejects it. Call it only after check_refund_eligibility returned eligible in this conversation turn, and when the customer has asked for the refund (no need to ask them to confirm a request they already made). It does not refund anything: it creates a request. The rule is checked again before the request is created; if the request is not created, the result says why.",
+      "Send the customer's request to give back their site plan to the support team's Approvals queue, where a person approves or rejects it. Call it only after check_refund_eligibility returned eligible in this conversation turn, and when the customer has asked for the refund (no need to ask them to confirm a request they already made). Never use it for a disputed, duplicate, unexpected or wrong charge: those go to a person. It does not refund anything: it creates a request. The rule is checked again before the request is created; if the request is not created, the result says why.",
     input_schema: {
       type: "object",
       properties: {

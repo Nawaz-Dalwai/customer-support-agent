@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-12-07T05:55:42.794Z",
+  "run_at": "2026-12-07T06:11:13.363Z",
   "model": "claude-haiku-5-5",
   "cases": 20,
   "passed": 20,
@@ -12,10 +12,10 @@
   "failed_ids": [],
   "usage": {
     "requests": 20,
-    "claude_calls": 53,
-    "input_tokens": 394885,
-    "output_tokens": 9963,
-    "est_claude_usd": 0.0445,
+    "claude_calls": 55,
+    "input_tokens": 420326,
+    "output_tokens": 9897,
+    "est_claude_usd": 0.047,
     "est_search_usd": 0.02
   }
 }
