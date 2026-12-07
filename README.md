@@ -1,107 +1,121 @@
 # Support Agent for Wix (Concept)
 
-RAG support chat: Bedrock Knowledge Base retrieval, Claude structured answers, public demo on Vercel.
+An AI support chat that answers from the help center, checks the customer's own account with tools, hands off to a person when it should, and puts refunds behind a coded rule and human approval. Unofficial concept demo on public Wix help articles; not affiliated with or endorsed by Wix.
 
-**Live demo:** https://customer-support-agent-coral.vercel.app
+**Live demo:** https://customer-support-agent-coral.vercel.app · **Case study** (the decisions behind it): [`/case-study`](https://customer-support-agent-coral.vercel.app/case-study)
 
 ## Product brief
 
-**User:** Small business owner stuck mid-task who wants steps, not article links.
+**Users.** Two roles, both playable in the demo, side by side:
 
-**Problem:** Search returns articles; users bail to paid support. The bot answers from articles or hands off when they cannot.
+- **Customer:** a small business owner stuck mid-task who wants steps, not article links.
+- **Support team:** works the hand-offs, approves or rejects refunds, watches Insights and sets the hand-off policy.
 
-**Success (production):** Conversations resolved without a human, with guardrails on wrong answers and unnecessary escalations.
+**Problem.** Search returns articles; customers give up and contact paid support. The bot answers from the articles, reads the customer's own account when the answer depends on it, and hands off when it can't help or staff must decide.
 
-**Prototype stand-ins (400 WixQA questions):** Right article reaches Claude **95%** (measured). Fully correct answer **~90%** (simulated, not Haiku). Baseline search: **69%** right article first, **89.8%** in top 3.
+**What the AI may do alone.** Answer, read the account, and *request* a refund for an eligible plan. It may not approve a refund, change an account or promise an outcome. Approval is a separate route the model has no tool for.
 
-Caveats: 340 of 500 KB articles are ground-truth for the test set (easier than production). Answer-quality sim used a stronger model self-grading.
+**Try it in two minutes.** The header has four one-click scenarios: a routine question, an account lookup, an eligible refund (then approve it in the support-team console) and an ineligible one.
 
-**Next:** Full WixQA article set for retrieval eval · Haiku answer-quality eval with human spot-checks · *(done)* auto handoff + escalation eval · *(done)* "Did this fix it?" outcomes · *(done)* selectable handoff policy · *(done)* insights page with cost per reply · *(done)* monthly self-review that proposes fixes.
+## Results
+
+Measured on Claude Haiku 5.5, the model visitors get, through the app's own `/api/chat` route. Full results in `data/eval/results/`.
+
+| Area | Headline | Eval |
+|---|---|---|
+| **Answers (live)** | **90%** fully correct, 77% correct and complete, **0%** wrong, 97% right hand-off call (100 WixQA questions) | `answers-live-summary.json` |
+| **Answers by search** | 93% fully correct when the right article was found, 64% when it wasn't (11 questions): search is the main lever | same |
+| **Tools** | 39/40 cases pass; right tool 97.5%, valid arguments 100%, 2/2 tool failures handed off, 3/3 prompt injections ignored | `tools-summary.json` |
+| **Refund approvals** | Rule correct on 20/20 seeded requests; 0 ineligible requests reached a person; 0 replies claimed approval | `approvals-summary.json` |
+| **Hand-off (Balanced)** | 95% of needed hand-offs caught (20/21), 0% unneeded (0/27) | `escalation-balanced-summary.json` |
+| **Search** | Right article reaches Claude 95% (10 chunks, 5 articles); follow-ups 97.5% with merged search vs 72.5% | `retrieval-summary.json`, `followups-summary.json` |
+
+How the answer eval was graded: 100 questions (50 expert-written, 50 simulated) graded against the WixQA expert answers in a Claude Code session with a written rubric (no API judge, to keep within the $3 budget); a person spot-checks 20 grades (`data/eval/live/spot-check.md`). After reading the misses, a narrow prompt fix (no "our policy" wording, no guessing from unrelated articles) raised correct-and-complete on the 40 re-asked questions from 17 to 25 with the controls unchanged (`answers-live-recheck-summary.json`).
+
+Caveats: 340 of the 500 help articles answer test questions directly, so search is easier than in production. Graders saw the top 3 articles while the bot saw up to 5, so the 4% "claim not in the articles" rate is a lower bound. Small samples: read the gaps, not the decimals.
 
 ## How it works
 
 ```
-Browser → /api/chat → Bedrock Retrieve (10 chunks → top 5 articles; follow-ups merge 2 searches)
-                    → Claude (structured JSON: answer, mood, categories, handoff flag, follow-ups)
+Browser ─► /api/chat ─► Bedrock Retrieve (10 chunks → top 5 articles; follow-ups merge 2 searches)
+                     ─► Claude loop, max 4 calls / 25 s:
+                          tools: lookup_account · check_domain_status · check_refund_eligibility (read-only)
+                                 request_refund_approval (creates a pending request, nothing else)
+                        ─► structured reply: answer, mood, categories, hand-off flag, follow-ups
+                     ─► per-step trace (search, each Claude call with tokens and cost, each tool call)
+Support team ─► /api/approvals (approve / reject) · /api/tickets (reply / resolve / not needed)
 ```
 
-Side panels: thinking, categories, and source articles. Env vars: `.env.local.example`.
+- **Agent loop.** Strict tool schemas; a failed tool is retried once, then the chat goes to a person rather than guess. The last allowed call has tools switched off, so every reply ends with an answer or a hand-off.
+- **Refund rule** (`app/lib/refund-rule.ts`): Premium plan, bought or renewed 14 days ago or less, not already refunded, at most one refund in 12 months. A made-up demo rule, labelled as such in the UI. Disputes about a charge go to a person, not to Approvals.
+- **Sandbox.** Each browser gets its own sandbox (cookie, 7 days) for refund requests, tickets and the audit log, so visitors never see each other's data. Two demo accounts: A12 (eligible) and A14 (not).
+- **Trace.** "How this answer was made" under each reply lists every step in order with its time, and each Claude call's tokens and cost.
 
-## Handoff
+## Support-team console
 
-`redirect_to_agent` opens a mock ticket immediately (no extra click): queue from category, priority from keywords/mood, summary + transcript. Stored in Redis; owner `GET /api/handoff`. Visitors: 3/day.
+- **Queue:** hand-offs with the reason, priority, transcript and steps already tried; reply, resolve or mark "didn't need a person". The customer sees the reply in their chat.
+- **Approvals:** pending refund requests with the rule's checks; approve or reject with a reason. Approving re-checks the rule. Every action is in the audit log. Demo only: no money moves.
+- **Insights:** resolved %, hand-off %, unneeded hand-offs, reply time and cost per reply; tools that worked first time, refunds passing the rule and the team's decisions; where it struggles by category; each hand-off policy in real use next to its eval numbers. Visitors see labelled sample data; live data is owner-only.
+- **Settings:** the hand-off policy, with its measured trade-off, and the refund rule (read-only).
 
-**Handoff policy.** Anyone can pick how readily the bot hands off, per chat: **Cautious** (hand off whenever unsure or money, access or security is involved), **Balanced** (default: answer what the articles cover), **Resolve-first** (hand off only when a person is asked for or staff must decide). Each level is a different handoff rule in the prompt; the level is logged on every reply. A Compare panel in the chat shows the measured trade-off:
+### Hand-off policy
 
-| Policy | Needed handoffs caught | Unneeded handoffs |
+| Policy | Needed hand-offs caught | Unneeded hand-offs |
 |---|---|---|
-| Cautious | 100% (17/17) | 69% (11/16) |
-| Balanced | 100% (17/17) | 6% (1/16) |
-| Resolve-first | 71% (12/17) | 6% (1/16) |
+| Cautious | 100% (21/21) | 26% (7/27) |
+| Balanced (default) | 95% (20/21) | 0% (0/27) |
+| Resolve-first | 71% (15/21) | 0% (0/27) |
 
-33 hand-labelled conversations through the app's own `/api/chat` route (run locally) on Haiku (`npm run eval:escalation -- --levels cautious,balanced,resolve_first`; results in `data/eval/results/escalation-<level>-summary.json`). Labels follow Balanced's rules, so Resolve-first's 5 misses are the off-topic and not-covered questions it is told to answer instead. Small sample: read the gaps, not the exact percentages.
+48 hand-labelled conversations with the account tools on (`npm run eval:escalation -- --levels cautious,balanced,resolve_first`). Labels follow Balanced's rules, so Resolve-first's misses are the questions it is told to answer instead.
 
-## Feedback
+## Feedback and self-review
 
-Each reply is logged (question, answer, mood, categories, handoff, policy, sources, timing, tokens). Instead of thumbs, answers ask **"Did this fix it?"**: numbered steps get tick boxes, **Still stuck** asks why, then offers **Try again** (a follow-up worded for the reason, or a prompt to rephrase) or a person (the ticket carries the reason and the steps already tried); `/insights` shows how often a retry fixed it, and handoff replies offer **Didn't need a person?** to catch unnecessary escalations. Owner `GET /api/feedback`; export via `feedback:export` → `data/feedback/` (gitignored). Records kept 30 days.
+Answers ask **"Did this fix it?"** (tick boxes on numbered steps; **Still stuck** asks why and offers **Try again** or a person). Hand-off replies offer **Didn't need a person?** Each reply is logged for 30 days with its trace, outcome and any refund decision.
 
-## Insights
+Once a month (Vercel Cron) the app reviews its own failures: up to 25 problem replies, re-searched and grouped, are sent to Claude Sonnet 5.5, which proposes fixes (article to extend, prompt wording to change). Fixes are proposals only: the owner approves them on `/insights` and applies them by hand.
 
-`/insights` turns the reply records into a report: resolved %, handoff %, unneeded handoffs, reply time and estimated cost per reply; resolution and handoffs by category; why customers got stuck; each handoff policy in real use next to its eval numbers; and the latest problem replies with the articles used.
+## Cost and limits
 
-Visitors see **labelled sample data** (150 records built by `npm run build:insights-sample` from public WixQA questions and the escalation test cases; outcomes and timings simulated). Real records contain visitors' questions, so **live data is owner-only**, checked server-side (`GET /api/insights?source=live`).
+- **About $0.002 per question on Haiku** (live eval average, Claude plus one $0.001 knowledge-base search). A refund conversation with three Claude calls is about $0.0034. Rates in `app/lib/pricing.ts` (list prices, no prompt caching).
+- **$3 a month Claude spend limit.** When it is reached the chat says so and pauses until the 1st. Visitors: Haiku only, 500 characters, 10 questions, 3 hand-offs and 3 refund requests per IP per 24 h; rate limiter down = requests refused.
+- **Payment safety.** No route or tool can move money; the demo never asks for or stores payment details.
+- AWS: the app user may only call `bedrock:Retrieve` on one knowledge base; $5/month budget alert in the stack.
 
-## Monthly self-review
+## Run and test
 
-Once a month (Vercel Cron, `vercel.json`) the app reviews its own failures. It takes the last 30 days of problem replies (still stuck, unneeded handoffs, failed retries; up to 25), re-runs the article search for each, groups them by category and asks **Claude Sonnet 5.5** why each group failed: missing article information, a search miss, a prompt rule or the handoff policy. Each finding cites the replies and gives a concrete fix (article to extend, exact prompt wording to change).
+```bash
+npm install
+cp .env.local.example .env.local    # Anthropic key, AWS keys and KB id, Upstash, SITE_PASSWORD
+npm run dev
+npm run test:unit                   # rule, approvals, tools, queue, traces
+npm run eval:tools | eval:approvals | eval:escalation | eval:answers   # need the app running; BASE_URL to override
+```
 
-Fixes are **proposals only**: the owner approves or rejects them under **Suggested fixes** on `/insights`, and approved ones are applied by hand in a normal commit. One run per day at most (the monthly job and the owner's **Run review now** share the limit); the cron endpoint needs `CRON_SECRET`. Visitors see 3 labelled sample findings.
-
-Dry run on the 17 sample problem replies: 6 Claude calls, 13 findings, **$0.20**, 24 s. The 25-reply cap keeps a run under ~$0.60.
+Owner sign-in at `/owner` (`SITE_PASSWORD`) unlocks other models, live Insights and test hooks.
 
 ## Tech stack
 
 | Part | What's used |
 |---|---|
 | App | Next.js 15, React 19, Tailwind, TypeScript |
-| AI | Claude Haiku/Sonnet/Opus 5.5 (`messages.parse` + Zod) |
-| Search | Bedrock Managed Knowledge Base (S3) |
-| Infra | `infra/knowledge-base.yaml` (CloudFormation) |
-| Host / limits | Vercel, Upstash Redis |
-
-## Demo guardrails
-
-Visitors: Haiku only, 500 chars, 10 questions and 3 handoffs per IP per 24h. Rate limiter down = requests refused. Owner: `/owner` + `SITE_PASSWORD`. AWS app user: `bedrock:Retrieve` on one KB only; $5/mo budget alert in stack.
-
-## Evaluation
-
-WixQA: 400 questions with known articles. Full numbers in `data/eval/results/`.
-
-| Area | Headline |
-|---|---|
-| **Search** | Right article in context **95%** at 10 chunks / 5 articles (was 90.5% at 5) |
-| **Follow-ups** | Merged search: **97.5%** vs **72.5%** message-only (`followups-summary.json`) |
-| **Answers** | **90%** fully correct simulated; **97%** when retrieval hit (`simulation-summary.json`) |
-| **Escalation** | Balanced: **100%** needed handoffs, **6%** unneeded; per-policy table under [Handoff](#handoff) |
-
-Search eval used an easy subset (many articles are direct answers to test questions). Answer sim is not the live Haiku app.
-
-## Cost
-
-About **$0.002 per first question on Haiku**: ~6.1k input + ~420 output tokens (escalation eval average) is ~$0.0008 of Claude, and the knowledge base search is ~$0.001, so search is over half the cost. Follow-ups run two searches. Opus 5.5 costs 40x Haiku per token. Rates live in `app/lib/pricing.ts` (list prices, no prompt caching); the KB search price ($1 per 1,000) is confirmed on the AWS bill. Monthly self-review: ~$0.02 per reviewed reply on Sonnet, capped at 25 replies per run. Vercel/Upstash: free tier for demo scale.
+| AI | Claude Haiku/Sonnet/Opus 5.5 (`messages.parse` + Zod, strict tools) |
+| Search | Bedrock Managed Knowledge Base (S3), `infra/knowledge-base.yaml` (CloudFormation) |
+| State | Upstash Redis (limits, reply records, sandboxes); in-memory locally |
+| Host | Vercel |
 
 ## Layout
 
 ```
-app/api/{chat,feedback,handoff,insights,review,session}/   server routes
-app/insights/                              insights page
-app/lib/                                   retrieval, access, handoff, signals, pricing, escalation levels, chat prompt, self-review
-components/                                chat, sidebars, policy selector, insights view
-data/{kb,eval}/                            articles and eval sets
-infra/knowledge-base.yaml
-scripts/                                   tests and offline evals
+app/api/{chat,approvals,tickets,handoff,feedback,insights,review,session}/   server routes
+app/case-study/  app/insights/                     pages
+app/lib/          agent tools, refund rule, approvals, sandbox, queue, traces, prompt, pricing, self-review
+components/       workspace (customer chat + support-team console), insights view
+data/{kb,eval}/   help articles, eval sets and results
+scripts/          evals and sample-data builders
+tests/            unit tests
+PRODUCT_SPEC.md   what v2 decided, and why
 ```
 
 ## Credits
 
-[Anthropic quickstart](https://github.com/anthropics/claude-quickstarts); WixQA (Cohen et al., [arXiv:2505.08643](https://arxiv.org/abs/2505.08643)) — see `data/README.md`.
+[Anthropic quickstart](https://github.com/anthropics/claude-quickstarts); WixQA (Cohen et al., [arXiv:2505.08643](https://arxiv.org/abs/2505.08643)), see `data/README.md`.

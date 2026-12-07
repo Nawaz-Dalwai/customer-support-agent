@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, Check, MessageSquare } from "lucide-react";
+import { Moon, Sun, Check, MessageSquare, BookOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -47,7 +47,8 @@ const ColorCircle = ({
 // children: the scenario buttons on the demo page (PRODUCT_SPEC.md section 3.4)
 const TopNavBar = ({ children }: { children?: React.ReactNode }) => {
   const { theme, setTheme } = useTheme();
-  const onInsights = usePathname() === "/insights";
+  const pathname = usePathname();
+  const onDemo = pathname === "/";
   const [colorTheme, setColorTheme] = useState<ThemeName>("neutral");
   const [mounted, setMounted] = useState(false);
 
@@ -99,8 +100,16 @@ const TopNavBar = ({ children }: { children?: React.ReactNode }) => {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {children}
-        {/* Insights is a tab in the support-team console now; the old page links back to the demo */}
-        {onInsights && (
+        {onDemo && (
+          <Button variant="outline" asChild>
+            <Link href="/case-study" className="gap-1.5">
+              <BookOpen className="h-4 w-4" />
+              <span className="hidden sm:inline">Case study</span>
+            </Link>
+          </Button>
+        )}
+        {/* Insights and the case study link back to the demo */}
+        {!onDemo && (
           <Button variant="outline" asChild>
             <Link href="/" className="gap-1.5">
               <MessageSquare className="h-4 w-4" />
