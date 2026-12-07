@@ -151,6 +151,56 @@ export const ACCOUNT_SEEDS: AccountSeed[] = [
     note: "Two failures at once: domain and 40 days old",
     purchases: [{ id: "E09-domain", product: "domain", name: "mycafe.net", billing: "yearly", daysAgo: 40 }],
   },
+  // Extra accounts for the approval eval (data/eval/approvals.jsonl): 12 eligible, 8 not, overall.
+  {
+    id: "R01",
+    label: "Eval account R01",
+    note: "Monthly plan bought yesterday: eligible",
+    purchases: [{ id: "R01-plan", product: "premium_site_plan", name: "Premium plan", billing: "monthly", daysAgo: 1 }],
+  },
+  {
+    id: "R02",
+    label: "Eval account R02",
+    note: "Yearly plan bought 10 days ago: eligible",
+    purchases: [{ id: "R02-plan", product: "premium_site_plan", name: "Business plan", billing: "yearly", daysAgo: 10 }],
+  },
+  {
+    id: "R03",
+    label: "Eval account R03",
+    note: "Renewed 13 days ago: eligible",
+    purchases: [{ id: "R03-plan", product: "premium_site_plan", name: "Premium plan", billing: "yearly", daysAgo: 13 }],
+  },
+  {
+    id: "R04",
+    label: "Eval account R04",
+    note: "Refund 500 days ago, new plan 7 days ago: eligible",
+    purchases: [
+      { id: "R04-old", product: "premium_site_plan", name: "Premium plan", billing: "monthly", daysAgo: 530, refundedDaysAgo: 500 },
+      { id: "R04-plan", product: "premium_site_plan", name: "Premium plan", billing: "monthly", daysAgo: 7 },
+    ],
+  },
+  {
+    id: "R05",
+    label: "Eval account R05",
+    note: "Bought today: eligible",
+    purchases: [{ id: "R05-plan", product: "premium_site_plan", name: "Premium plan", billing: "yearly", daysAgo: 0 }],
+  },
+  {
+    id: "R06",
+    label: "Eval account R06",
+    note: "Monthly plan 12 days ago plus a domain: eligible",
+    purchases: [
+      { id: "R06-plan", product: "premium_site_plan", name: "Premium plan", billing: "monthly", daysAgo: 12 },
+      { id: "R06-domain", product: "domain", name: "pottershed.com", billing: "yearly", daysAgo: 12 },
+    ],
+    domains: [{ name: "pottershed.com", status: "connected", sinceDaysAgo: 11 }],
+  },
+  {
+    id: "N01",
+    label: "Eval account N01",
+    note: "Monthly plan 30 days ago: not eligible",
+    purchases: [{ id: "N01-plan", product: "premium_site_plan", name: "Premium plan", billing: "monthly", daysAgo: 30 }],
+  },
 ];
 
 function isoDaysAgo(now: Date, days: number): string {

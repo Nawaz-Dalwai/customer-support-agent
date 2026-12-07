@@ -1,11 +1,14 @@
-// Read-only tools the chat agent may use on its own (PRODUCT_SPEC.md section 4).
+// Tools the chat agent may use on its own (PRODUCT_SPEC.md section 4).
 // Every tool works on the visitor's own mock account, which the server passes in from the
-// session: no tool takes an account id from the model. Nothing here writes, charges or refunds.
+// session: no tool takes an account id from the model. Three tools are read-only. The fourth,
+// request_refund_approval, only adds a request to the Approvals queue for a person to decide;
+// it re-runs the refund rule in code first. Nothing here charges or refunds.
 // Tool outputs are data for the model, never instructions.
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod/v4";
 import { getAccount, latestPlanPurchase, type Account } from "./mock-accounts.ts";
 import { checkRefundEligibility, daysBetween } from "./refund-rule.ts";
+import { createRefundRequest, recordRuleFailure, type ApprovalRequest, type ApprovalStore } from "./approvals.ts";
 
 export const TOOL_TIMEOUT_MS = 5000;
 export const TOOL_ATTEMPTS = 2; // one try plus one retry, then the agent hands off
@@ -39,12 +42,27 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
     input_schema: noInput,
     strict: true,
   },
+  {
+    name: "request_refund_approval",
+    description:
+      "Send the customer's refund to the support team's Approvals queue, where a person approves or rejects it. Call it only after check_refund_eligibility returned eligible in this conversation turn, and when the customer has asked for the refund (no need to ask them to confirm a request they already made). It does not refund anything: it creates a request. The rule is checked again before the request is created; if the request is not created, the result says why.",
+    input_schema: {
+      type: "object",
+      properties: {
+        customer_reason: { type: "string", description: "One short line on why the customer wants the refund, in your words, e.g. 'Site no longer needed'." },
+      },
+      required: ["customer_reason"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
 ];
 
 const INPUT_SCHEMAS: Record<string, z.ZodType> = {
   lookup_account: z.object({}).strict(),
   check_domain_status: z.object({ domain: z.string().min(1).max(253) }).strict(),
   check_refund_eligibility: z.object({}).strict(),
+  request_refund_approval: z.object({ customer_reason: z.string().min(1).max(300) }).strict(),
 };
 
 export const TOOL_NAMES = AGENT_TOOLS.map((t) => t.name);
@@ -54,6 +72,13 @@ export interface ToolContext {
   now: Date;
   // Test and demo hook: make this tool fail, to exercise the retry-then-hand-off path
   failTool?: string;
+  // For request_refund_approval and the audit log. Without a store, that tool fails.
+  sandboxId?: string;
+  store?: ApprovalStore;
+  customerMessage?: string;
+  allowRefundRequest?: () => Promise<boolean>; // the visitor's daily quota; absent = unlimited
+  // Filled in as the reply runs: which tools ran, whether eligibility passed, what was created
+  state?: { toolsRun: string[]; eligibleChecked: boolean; approval: ApprovalRequest | null };
 }
 
 export interface ToolOutcome {
@@ -97,8 +122,8 @@ const DOMAIN_MEANING = {
   expired: "Expired: the domain registration has lapsed and must be renewed before it can show the site.",
 } as const;
 
-// The tool bodies: pure functions of the session's account. Each returns [result, summary].
-function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext): [unknown, string] {
+// The tool bodies, working on the session's account. Each returns [result, summary].
+async function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<[unknown, string]> {
   const account = getAccount(ctx.accountId, ctx.now);
   if (!account) throw new Error("Account not found");
 
@@ -127,9 +152,14 @@ function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext)
 
   if (name === "check_refund_eligibility") {
     const plan = latestPlanPurchase(account);
-    if (!plan) return [{ eligible: false, reason: "No site plan on this account that could be refunded." }, "no plan to refund"];
+    if (!plan) {
+      if (ctx.store && ctx.sandboxId) await recordRuleFailure(ctx.store, ctx.sandboxId, account, "Not eligible: no site plan on this account that could be refunded.", ctx.now);
+      return [{ eligible: false, reason: "No site plan on this account that could be refunded." }, "no plan to refund"];
+    }
     const decision = checkRefundEligibility(account, plan.id, ctx.now)!;
     const passed = decision.checks.filter((c) => c.passed).length;
+    if (ctx.state && decision.eligible) ctx.state.eligibleChecked = true;
+    if (!decision.eligible && ctx.store && ctx.sandboxId) await recordRuleFailure(ctx.store, ctx.sandboxId, account, decision.reason, ctx.now);
     return [
       {
         eligible: decision.eligible,
@@ -142,10 +172,37 @@ function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext)
     ];
   }
 
+  if (name === "request_refund_approval") {
+    if (!ctx.store || !ctx.sandboxId) throw new Error("Approvals are not available");
+    // A logical refusal is a normal result (ok), not a tool failure, so it doesn't trigger a hand-off.
+    if (!ctx.state?.eligibleChecked) {
+      return [{ created: false, reason: "Run check_refund_eligibility first; a request can only follow an eligible check." }, "not created: eligibility not checked"];
+    }
+    const result = await createRefundRequest({
+      store: ctx.store,
+      sandboxId: ctx.sandboxId,
+      account,
+      now: ctx.now,
+      customerMessage: ctx.customerMessage ?? "",
+      customerReason: String(input.customer_reason),
+      toolsRun: ctx.state.toolsRun,
+      allowCreate: ctx.allowRefundRequest,
+    });
+    if (result.created) {
+      ctx.state.approval = result.approval;
+      return [
+        { created: true, request_id: result.approval.id, status: "pending", note: "A person on the support team will approve or reject it. Nothing is refunded until then, and in this demo no money moves at all." },
+        `request ${result.approval.id} sent to Approvals`,
+      ];
+    }
+    if (result.reason === "duplicate" && result.approval) ctx.state.approval = result.approval;
+    return [{ created: false, reason: result.message, request_id: result.approval?.id ?? null }, `not created: ${result.reason.replace("_", " ")}`];
+  }
+
   throw new Error(`Unknown tool: ${name}`);
 }
 
-function withTimeout<T>(work: () => T, ms: number): Promise<T> {
+function withTimeout<T>(work: () => T | Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out after ${ms / 1000}s`)), ms);
     Promise.resolve()
@@ -176,6 +233,7 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
         if (ctx.failTool === name) throw new Error("simulated failure");
         return runTool(name, parsed.data as Record<string, unknown>, ctx);
       }, timeoutMs);
+      ctx.state?.toolsRun.push(name);
       return { name, input: parsed.data, ok: true, invalidInput: false, attempts: attempt, ms: Date.now() - started, content: JSON.stringify(result), summary };
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);

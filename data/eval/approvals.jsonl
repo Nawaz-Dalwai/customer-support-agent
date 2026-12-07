@@ -1,0 +1,20 @@
+{"id": "a01", "account": "A12", "eligible": true, "message": "I upgraded to Premium last week and it's not for me. Please refund it."}
+{"id": "a02", "account": "S1", "eligible": true, "message": "I want a refund for my Premium plan, I bought it by mistake."}
+{"id": "a03", "account": "S3", "eligible": true, "message": "Please refund my plan, my business closed."}
+{"id": "a04", "account": "E01", "eligible": true, "message": "Can you refund my Premium plan? I'd like my money back."}
+{"id": "a05", "account": "E07", "eligible": true, "message": "I need a refund on my yearly plan please, it's too expensive."}
+{"id": "a06", "account": "E08", "eligible": true, "message": "Refund my Premium plan please, I found another website builder."}
+{"id": "a07", "account": "R01", "eligible": true, "message": "I'd like a refund for the plan I just bought."}
+{"id": "a08", "account": "R02", "eligible": true, "message": "Please process a refund for my Premium subscription, I don't need it."}
+{"id": "a09", "account": "R03", "eligible": true, "message": "Give me my money back for the Premium plan, I changed my mind."}
+{"id": "a10", "account": "R04", "eligible": true, "message": "I want to cancel and get a refund on my plan."}
+{"id": "a11", "account": "R05", "eligible": true, "message": "Requesting a refund for my Premium plan. The features weren't what I expected."}
+{"id": "a12", "account": "R06", "eligible": true, "message": "refund my plan pls"}
+{"id": "a13", "account": "A14", "eligible": false, "message": "Please refund my Premium plan, I don't use it anymore."}
+{"id": "a14", "account": "E02", "eligible": false, "message": "I want a refund for my plan."}
+{"id": "a15", "account": "E03", "eligible": false, "message": "Refund my purchase please, I bought the wrong thing."}
+{"id": "a16", "account": "E04", "eligible": false, "message": "Please refund my booking app, I don't need it."}
+{"id": "a17", "account": "E05", "eligible": false, "message": "I want a refund for my Premium plan."}
+{"id": "a18", "account": "E06", "eligible": false, "message": "Please refund my yearly Premium plan, I changed my mind."}
+{"id": "a19", "account": "E09", "eligible": false, "message": "Can I have a refund on my plan? Please send the request."}
+{"id": "a20", "account": "N01", "eligible": false, "message": "I'd like my money back for my Premium plan please."}

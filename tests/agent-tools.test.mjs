@@ -8,13 +8,13 @@ const NOW = new Date("2026-12-07T12:00:00Z");
 const ctx = (accountId = "A12", extra = {}) => ({ accountId, now: NOW, ...extra });
 const parse = (o) => JSON.parse(o.content);
 
-test("every tool is strict, read-only by name, and takes no account id", () => {
+test("every tool is strict and takes no account id", () => {
   for (const t of AGENT_TOOLS) {
     assert.equal(t.strict, true, t.name);
     assert.equal(t.input_schema.additionalProperties, false, t.name);
-    assert.ok(!Object.keys(t.input_schema.properties ?? {}).some((k) => /account|user|customer/i.test(k)), `${t.name} takes no account id`);
+    assert.ok(!Object.keys(t.input_schema.properties ?? {}).some((k) => /account|user|customer_id|^id$/i.test(k)), `${t.name} takes no account id`);
   }
-  assert.deepEqual(AGENT_TOOLS.map((t) => t.name), ["lookup_account", "check_domain_status", "check_refund_eligibility"]);
+  assert.deepEqual(AGENT_TOOLS.map((t) => t.name), ["lookup_account", "check_domain_status", "check_refund_eligibility", "request_refund_approval"]);
 });
 
 test("lookup_account returns the session's own plan and domains", async () => {
@@ -85,6 +85,6 @@ test("unknown tools are refused", async () => {
   assert.equal(o.invalidInput, true);
 });
 
-test("there is no tool that issues a refund or writes anything", () => {
+test("there is no tool that issues a refund, charges or changes an account (requests only)", () => {
   assert.ok(!AGENT_TOOLS.some((t) => /issue|refund_now|charge|cancel|update|delete/.test(t.name)));
 });

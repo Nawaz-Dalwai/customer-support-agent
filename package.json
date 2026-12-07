@@ -28,6 +28,7 @@
     "feedback:export": "node --env-file-if-exists=.env.local scripts/feedback-export.mjs",
     "eval:escalation": "node --env-file-if-exists=.env.local scripts/eval-escalation.mjs",
     "eval:tools": "node --env-file-if-exists=.env.local scripts/eval-tools.mjs",
+    "eval:approvals": "node --env-file-if-exists=.env.local scripts/eval-approvals.mjs",
     "eval:reranking": "AWS_PROFILE= node --env-file-if-exists=.env.local scripts/eval-reranking.mjs",
     "eval:sim:prepare": "AWS_PROFILE= node --env-file-if-exists=.env.local scripts/eval-sim-prepare.mjs",
     "eval:sim:rerun:prepare": "AWS_PROFILE= node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings scripts/eval-sim-rerun-prepare.mjs",

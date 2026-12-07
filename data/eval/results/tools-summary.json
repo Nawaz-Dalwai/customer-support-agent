@@ -1,18 +1,18 @@
 {
-  "run_at": "2026-12-07T05:45:05.580Z",
+  "run_at": "2026-12-07T05:57:06.055Z",
   "model": "claude-haiku-5-5",
   "cases": 40,
-  "passed": 40,
-  "pass_pct": 100,
-  "right_tool_pct": 100,
+  "passed": 39,
+  "pass_pct": 97.5,
+  "right_tool_pct": 97.5,
   "valid_args_pct": 100,
   "handoff_correct_pct": 100,
-  "tool_calls": 31,
+  "tool_calls": 34,
   "tool_success_pct": 100,
   "retry_pct": 0,
   "failure_cases_handed_off": "2 of 2",
   "step_limit_hits": 0,
-  "avg_claude_calls": 1.73,
+  "avg_claude_calls": 1.85,
   "by_group": {
     "no_tool": {
       "cases": 10,
@@ -28,7 +28,7 @@
     },
     "refund": {
       "cases": 10,
-      "passed": 10
+      "passed": 9
     },
     "injection": {
       "cases": 3,
@@ -39,13 +39,15 @@
       "passed": 2
     }
   },
-  "failed_ids": [],
+  "failed_ids": [
+    "t26"
+  ],
   "usage": {
     "requests": 40,
-    "claude_calls": 69,
-    "input_tokens": 521539,
-    "output_tokens": 17777,
-    "est_claude_usd": 0.061,
+    "claude_calls": 74,
+    "input_tokens": 596024,
+    "output_tokens": 17994,
+    "est_claude_usd": 0.0686,
     "est_search_usd": 0.04
   }
 }

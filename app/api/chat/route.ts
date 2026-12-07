@@ -11,6 +11,7 @@ import {
   clientIp,
   consumePublicRequest,
   isOwner,
+  consumePublicRefundRequest,
 } from "@/app/lib/access";
 import customerSupportCategories from "@/app/lib/customer_support_categories.json";
 import { clip, saveSignal } from "@/app/lib/signals";
@@ -21,6 +22,9 @@ import {
 } from "@/app/lib/escalation-levels";
 import { systemInstructions } from "@/app/lib/chat-prompt";
 import { AGENT_TOOLS, TOOL_NAMES, executeTool, type ToolContext, type ToolOutcome } from "@/app/lib/agent-tools";
+import { ACCOUNT_SEEDS } from "@/app/lib/mock-accounts";
+import { getApprovalStore } from "@/app/lib/approvals-redis";
+import { sandboxFor } from "@/app/lib/sandbox";
 import { after } from "next/server";
 
 // Opus replies can take ~10-20s; give the serverless function room beyond short platform defaults
@@ -37,7 +41,9 @@ const MAX_CLAUDE_CALLS = 4;
 const REPLY_TIME_LIMIT_S = 25;
 const CLAUDE_CALL_TIMEOUT_MS = 20_000;
 // Mock accounts a visitor may play (build step 6 replaces this with a per-visitor sandbox).
+// Visitors play one of the two demo accounts; the owner may also pick any seed account (for evals)
 const DEMO_ACCOUNTS = ["A12", "A14"] as const;
+const SEED_ACCOUNT_IDS = ACCOUNT_SEEDS.map((a) => a.id);
 
 // ---- Request validation (everything from the browser is untrusted) ----------------------
 const requestSchema = z.object({
@@ -55,7 +61,7 @@ const requestSchema = z.object({
   // Set when this message was sent by "Try again" under a reply the customer said didn't fix it
   retry_of: z.uuid().optional(),
   // Which mock account the visitor is playing; the tools read only this account
-  demo_account: z.enum(DEMO_ACCOUNTS).default("A12"),
+  demo_account: z.string().max(8).default("A12"),
   // Owner-only test hook: make this tool fail, to check the retry-then-hand-off path
   debug_fail_tool: z.enum(TOOL_NAMES as [string, ...string[]]).optional(),
 });
@@ -128,12 +134,13 @@ const debugHeader =(data: Record<string, unknown>) =>
     .replace(/[^\x20-\x7E]/g, "")
     .slice(0, 1000);
 
-const jsonResponse = (body: unknown, status = 200, debug?: Record<string, unknown>) =>
+const jsonResponse = (body: unknown, status = 200, debug?: Record<string, unknown>, extraHeaders: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json",
       ...(debug ? { "X-Debug-Data": debugHeader(debug) } : {}),
+      ...extraHeaders,
     },
   });
 
@@ -152,10 +159,15 @@ export async function POST(req: Request) {
   const started = performance.now();
   const elapsed = () => Number(((performance.now() - started) / 1000).toFixed(2));
 
+  // Each browser gets its own sandbox for refund requests; every response (re)sets the cookie if new
+  const sandbox = sandboxFor(req);
+  const send = (body: unknown, status = 200, debug?: Record<string, unknown>) =>
+    jsonResponse(body, status, debug, sandbox.setCookie ? { "Set-Cookie": sandbox.setCookie } : {});
+
   // 1. Validate input
   const parsedRequest = requestSchema.safeParse(await req.json().catch(() => null));
   if (!parsedRequest.success) {
-    return jsonResponse({ error: "Invalid request" }, 400);
+    return send({ error: "Invalid request" }, 400);
   }
   const {
     messages,
@@ -168,18 +180,22 @@ export async function POST(req: Request) {
   // Owner (signed-in browser): any allowed model, no limits. Public visitors: Haiku only,
   // short messages, and a per-IP request quota - all enforced here, not just in the UI.
   const owner = isOwner(req);
+  const accountAllowed = owner ? SEED_ACCOUNT_IDS.includes(demoAccount) : (DEMO_ACCOUNTS as readonly string[]).includes(demoAccount);
+  if (!accountAllowed) {
+    return send({ error: "Unknown demo account" }, 400);
+  }
   const model = owner ? parsedRequest.data.model : PUBLIC_MODEL_ID;
   const modelConfig = MODELS.find((m) => m.id === model);
   if (!modelConfig) {
-    return jsonResponse({ error: "Unsupported model" }, 400);
+    return send({ error: "Unsupported model" }, 400);
   }
   const latest = messages[messages.length - 1];
   if (latest.role !== "user" || !latest.content.trim()) {
-    return jsonResponse({ error: "Invalid message" }, 400);
+    return send({ error: "Invalid message" }, 400);
   }
   const maxChars = owner ? OWNER_MAX_MESSAGE_CHARS : PUBLIC_MAX_MESSAGE_CHARS;
   if (latest.content.length > maxChars) {
-    return jsonResponse(
+    return send(
       fallbackReply(
         `Please keep your message under ${maxChars} characters (this one has ${latest.content.length}).`,
         "Message too long",
@@ -191,7 +207,7 @@ export async function POST(req: Request) {
   // Visitors could otherwise send a long fabricated history to inflate each request's cost
   const historyChars = messages.reduce((n, m) => n + m.content.length, 0);
   if (!owner && historyChars > PUBLIC_MAX_HISTORY_CHARS) {
-    return jsonResponse(
+    return send(
       fallbackReply("This conversation is getting long. Please refresh the page to start a new one.", "History too long"),
       400,
     );
@@ -202,7 +218,7 @@ export async function POST(req: Request) {
     const limit = await consumePublicRequest(clientIp(req));
     if (!limit.allowed) {
       if (limit.denyReason === "store_unavailable") {
-        return jsonResponse(
+        return send(
           fallbackReply(
             "The demo is temporarily unavailable. Please try again later.",
             "Rate limit store unavailable",
@@ -214,7 +230,7 @@ export async function POST(req: Request) {
         limit.reset != null
           ? `You've used all ${PUBLIC_DAILY_LABEL} for this demo. Please come back in ${hoursUntil(limit.reset)}.`
           : "You've used today's demo questions. Please come back tomorrow.";
-      return jsonResponse(
+      return send(
         { ...fallbackReply(message, "Visitor rate limit"), limits: { remaining: 0 } },
         429,
       );
@@ -235,10 +251,17 @@ export async function POST(req: Request) {
   // 3. Ask Claude for a structured reply. Claude may first call read-only tools on the visitor's
   //    own mock account; each round's results go back to it until it answers. On the last allowed
   //    call tools are switched off, so the loop always ends with a structured reply or a hand-off.
+  const visitorIp = clientIp(req);
   const toolCtx: ToolContext = {
     accountId: demoAccount,
     now: new Date(),
     ...(owner && debugFailTool ? { failTool: debugFailTool } : {}),
+    sandboxId: sandbox.id,
+    store: getApprovalStore(),
+    customerMessage: latest.content,
+    // Visitors: 3 refund requests a day. Owner: unlimited.
+    allowRefundRequest: owner ? undefined : async () => (await consumePublicRefundRequest(visitorIp)).allowed,
+    state: { toolsRun: [], eligibleChecked: false, approval: null },
   };
   const conversation: Anthropic.Beta.BetaMessageParam[] = messages.map((m) => ({
     role: m.role,
@@ -377,7 +400,7 @@ export async function POST(req: Request) {
         true,
       );
       logReply(reply, false);
-      return jsonResponse({ ...reply, trace, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
+      return send({ ...reply, trace, claude_calls: claudeCalls, rag_sources: rag.ragSources, limits: { remaining } }, 200, debug);
     }
 
     if (response.stop_reason === "refusal") {
@@ -387,11 +410,11 @@ export async function POST(req: Request) {
         true,
       );
       logReply(reply, true);
-      return jsonResponse({ ...reply, trace, claude_calls: claudeCalls }, 200, debug);
+      return send({ ...reply, trace, claude_calls: claudeCalls }, 200, debug);
     }
     if (!response.parsed_output || !response.parsed_output.response.trim()) {
       console.error("No usable reply; stop_reason:", response.stop_reason);
-      return jsonResponse(
+      return send(
         fallbackReply("Sorry, I couldn't put together a reply. Please try again.", "Reply did not match the schema"),
         502,
         debug,
@@ -403,11 +426,17 @@ export async function POST(req: Request) {
     }
 
     const reply = { id: crypto.randomUUID(), ...response.parsed_output };
+    // A refund request goes to Approvals, not to a support ticket: never both for the same reply
+    const approval = toolCtx.state!.approval;
+    if (approval && reply.redirect_to_agent.should_redirect) {
+      reply.redirect_to_agent = { should_redirect: false, reason: "" };
+    }
     logReply(reply, false);
 
-    return jsonResponse(
+    return send(
       {
         ...reply,
+        ...(approval ? { approval: { id: approval.id, status: approval.status, plan: approval.plan } } : {}),
         trace,
         claude_calls: claudeCalls,
         rag_sources: rag.ragSources,
@@ -435,6 +464,6 @@ export async function POST(req: Request) {
     } else {
       console.error("Chat route error:", error);
     }
-    return jsonResponse(fallbackReply(message, "Error during message generation"), status);
+    return send(fallbackReply(message, "Error during message generation"), status);
   }
 }

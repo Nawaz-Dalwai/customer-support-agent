@@ -29,6 +29,13 @@ const EXPECTED = {
   E07: "eligible",
   E08: "eligible",
   E09: "site_plan",
+  R01: "eligible",
+  R02: "eligible",
+  R03: "eligible",
+  R04: "eligible",
+  R05: "eligible",
+  R06: "eligible",
+  N01: "within_window",
 };
 
 test("every seeded account has an expected result", () => {

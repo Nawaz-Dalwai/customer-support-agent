@@ -182,7 +182,7 @@ prompts and fewer wrong-tool mistakes, so plan and billing are one tool.
 | `lookup_account` | Read-only, own sandbox account only | Plan, billing date, purchase date, refund history. Mock account database, clearly labelled as such. |
 | `check_domain_status` | Read-only | Mock |
 | `check_refund_eligibility` | Read-only | Runs the rule in section 4.5. Deliberately not `issue_refund`. The rule lives in code, not in the prompt. |
-| `request_refund_approval` | Write to the approval queue | Only accepted if `check_refund_eligibility` passed in the same conversation for the same purchase. The only path to a refund. |
+| `request_refund_approval` | Write to the approval queue | Only accepted if `check_refund_eligibility` passed earlier in the same reply, and the rule is run again in code before the request is created. One open request per purchase; visitors get 3 a day. A refusal is a normal result, not a tool failure, so it doesn't trigger a hand-off. The only path to a refund. |
 | `create_ticket` / `escalate_to_human` | Hand off | Exists as today's hand-off |
 
 There is no tool that approves anything. Approval is a button in the support-team view, handled by
@@ -340,7 +340,10 @@ section 6.1.
 2. Read-only tools and the agent loop with step and time limits; the final reply keeps the
 structured format. Tool eval (40 cases) built here.
 3. Refund approval queue, the separate approval route, and the audit log. Approval eval (20
-seeded requests).
+seeded requests). Built: `app/lib/approvals.ts` (queue, decisions, audit), `/api/approvals`
+(list, approve, reject; scoped to the visitor's sandbox cookie), the `request_refund_approval`
+tool. Approving re-checks the rule, so a stale request can't be approved. An eligible refund
+goes to Approvals, not to a ticket. Approval eval: 20 of 20, 0 wrong requests in Approvals.
 4. Re-run the escalation eval on all 3 policies with tools on; update the trade-off table.
 5. Layout and support-team view, following the design: split screen and the switch below
 1100px; Queue, Approvals, Settings (moved policy, refund rule), Insights; "How this answer was

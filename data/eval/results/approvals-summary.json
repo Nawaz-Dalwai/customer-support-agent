@@ -1,0 +1,21 @@
+{
+  "run_at": "2026-12-07T05:55:42.794Z",
+  "model": "claude-haiku-5-5",
+  "cases": 20,
+  "passed": 20,
+  "wrong_requests_in_approvals": 0,
+  "eligible_requests_created": "12 of 12",
+  "rule_correct": "20 of 20",
+  "approval_claims_in_replies": 0,
+  "ticket_handoffs_on_eligible": 0,
+  "decisions_correct": "12 of 12",
+  "failed_ids": [],
+  "usage": {
+    "requests": 20,
+    "claude_calls": 53,
+    "input_tokens": 394885,
+    "output_tokens": 9963,
+    "est_claude_usd": 0.0445,
+    "est_search_usd": 0.02
+  }
+}

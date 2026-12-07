@@ -103,6 +103,30 @@ export async function consumePublicHandoff(ip: string): Promise<LimitResult> {
     : { allowed: false, remaining, reset, denyReason: "quota_exceeded" };
 }
 
+// Refund requests to the Approvals queue: 3 per visitor per day, so a visitor can't flood it.
+export const PUBLIC_REFUND_REQUESTS_PER_WINDOW = 3;
+let refundLimit: Ratelimit | null | undefined;
+
+export async function consumePublicRefundRequest(ip: string): Promise<LimitResult> {
+  if (refundLimit === undefined) {
+    const store = getRedis();
+    refundLimit = store
+      ? new Ratelimit({
+          redis: store,
+          limiter: Ratelimit.slidingWindow(PUBLIC_REFUND_REQUESTS_PER_WINDOW, PUBLIC_WINDOW),
+          prefix: "csa:refund-limit",
+        })
+      : null;
+  }
+  if (!refundLimit) {
+    return { allowed: false, remaining: 0, reset: null, denyReason: "store_unavailable" };
+  }
+  const { success, remaining, reset } = await refundLimit.limit(ip);
+  return success
+    ? { allowed: true, remaining, reset }
+    : { allowed: false, remaining, reset, denyReason: "quota_exceeded" };
+}
+
 export type LimitDenyReason = "store_unavailable" | "quota_exceeded";
 
 export type LimitResult = {
