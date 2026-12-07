@@ -32,6 +32,7 @@ import {
 } from "@/app/lib/feedback-reasons";
 import { STARTER_QUESTIONS } from "@/app/lib/starter-questions";
 import { useWorkspace, DEMO_ACCOUNT_LABELS, type Approval, type Ticket } from "@/components/workspace-context";
+import { SCENARIOS } from "@/app/lib/scenarios";
 import "highlight.js/styles/atom-one-dark.css";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -774,7 +775,7 @@ function ChatArea() {
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_ID);
   const [showAvatar, setShowAvatar] = useState(false);
   const [session, setSession] = useState<SessionInfo>(PUBLIC_SESSION);
-  const { escalationLevel, demoAccount, reload, setTab, setPane, approvals, tickets } = useWorkspace();
+  const { escalationLevel, demoAccount, reload, setTab, setPane, approvals, tickets, scenario, setChatState } = useWorkspace();
   const updatesFor = (message: Message) =>
     teamUpdates(
       message.meta?.approval_id ? approvals?.find((a) => a.id === message.meta?.approval_id) : undefined,
@@ -963,10 +964,13 @@ function ChatArea() {
 
   // retryOf: id of the stuck reply whose "Try again" sent this message (also picked up from a
   // pending "Rephrase my question" when the customer sends the filled-in box)
+  // history: the conversation to continue (a scenario passes [] to start fresh)
   const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement> | string,
     retryOf?: string,
+    history?: Message[],
   ) => {
+    const base = history ?? messages;
     const retryOfId = retryOf ?? (typeof event === "string" ? undefined : pendingRetryOf ?? undefined);
     setPendingRetryOf(null);
     if (typeof event !== "string") {
@@ -1016,7 +1020,7 @@ function ChatArea() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           // The bot learns what the support team did from the server's records, not from here
-          messages: [...messages, userMessage].map(({ role, content }) => ({ role, content })),
+          messages: [...base, userMessage].map(({ role, content }) => ({ role, content })),
           model: selectedModel,
           escalation_level: escalationLevel,
           demo_account: demoAccount,
@@ -1072,13 +1076,12 @@ function ChatArea() {
         newMessages[newMessages.length - 1] = assistantMessage;
         return newMessages;
       });
-      // A refund request went to Approvals: refresh the console and show it
-      if (approval) {
-        reload();
-        setTab("approvals");
-      }
+      // The reply may have changed the console (a refund request, or a "Not created" in the
+      // history): refresh it; a new request also opens the Approvals tab
+      reload();
+      if (approval) setTab("approvals");
       if (data.redirect_to_agent?.should_redirect) {
-        requestHandoff(assistantMessage.id, [...messages, userMessage, assistantMessage]);
+        requestHandoff(assistantMessage.id, [...base, userMessage, assistantMessage]);
       }
     } catch (error) {
       console.error("Error fetching chat response:", error);
@@ -1101,6 +1104,29 @@ function ChatArea() {
       logDuration("Total Client Operation", clientEnd - clientStart);
     }
   };
+
+  // Guided walkthrough: a fresh conversation on the scenario's account, its question sent at once
+  const handledScenario = useRef(0);
+  useEffect(() => {
+    if (!scenario || scenario.nonce === handledScenario.current) return;
+    handledScenario.current = scenario.nonce;
+    const sc = SCENARIOS.find((x) => x.id === scenario.id);
+    if (!sc || isLoading || outOfQuestions) return;
+    setMessages([]);
+    setHandoffs({});
+    setOutcomes({});
+    setCheckedSteps({});
+    setRetried({});
+    setPendingRetryOf(null);
+    setInput("");
+    handleSubmit(sc.question.slice(0, session.maxMessageChars), undefined, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenario]);
+
+  // The header's scenario buttons are off while a reply is coming or no question can be sent
+  useEffect(() => {
+    setChatState({ busy: isLoading, blocked: outOfQuestions });
+  }, [isLoading, outOfQuestions, setChatState]);
 
   const resizeTextarea = (textarea: HTMLTextAreaElement) => {
     textarea.style.height = "auto";
@@ -1266,6 +1292,31 @@ function ChatArea() {
                     })()}
                   {message.role === "assistant" && message.meta && <AnswerTrace meta={message.meta} />}
                   {message.role === "assistant" && <TeamUpdatesView updates={updatesFor(message)} />}
+                  {message.role === "assistant" &&
+                    message.meta?.trace.some((t) => t.step === "check_refund_eligibility" && t.detail.startsWith("failed")) &&
+                    !ratableReply(message.content)?.handedOff && (
+                      <div className="mt-2 pl-10 text-xs">
+                        {handoffs[message.id]?.status === "done" ? (
+                          <HandoffTicketCard ticket={(handoffs[message.id] as { ticket: HandoffTicket }).ticket} stored={(handoffs[message.id] as { stored: boolean }).stored} />
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1.5"
+                              disabled={handoffs[message.id]?.status === "loading"}
+                              onClick={() => requestHandoff(message.id, messages.slice(0, index + 1))}
+                            >
+                              <LifeBuoyIcon className="h-3.5 w-3.5" />
+                              Talk to a person
+                            </Button>
+                            {handoffs[message.id]?.status === "error" && (
+                              <p className="mt-1 text-red-600">{(handoffs[message.id] as { message: string }).message}</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   {/* Related questions: latest reply only, and not once the customer said they're still stuck */}
                   {message.role === "assistant" &&
                     index === messages.length - 1 &&

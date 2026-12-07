@@ -383,5 +383,12 @@ sample history rows live in the browser only. When the Claude spend limit is hit
 "The demo is paused until the 1st" for the rest of the month; owners can test this with
 `debug_budget_reached`.
 7. Guided walkthrough (three scenarios plus the ineligible refund).
+Built: "Try a scenario" in the header (`app/lib/scenarios.ts`). Each button starts a fresh chat on
+its demo account (A12, or A14 for the ineligible refund), sends its question, shows the
+customer side and the support-team view where the result lands. The Refund question is worded
+as a request, so it reaches Approvals in one step. When the rule check fails, a "Talk to a
+person" button appears under the reply (decided from the trace, not the wording). Tested in
+Chrome: all four scenarios, three runs in a row. In 5 of 5 direct runs the ineligible refund
+explained the failed condition without handing off.
 8. Traces; live-Haiku answer eval with spot-checks.
 9. README update; then the case-study page (O8).

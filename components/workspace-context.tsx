@@ -11,6 +11,7 @@ import { DEFAULT_ESCALATION_LEVEL, ESCALATION_LEVEL_IDS, type EscalationLevel } 
 import type { ApprovalRequest, AuditEvent } from "@/app/lib/approvals";
 import type { QueueTicket, TicketAction } from "@/app/lib/queue";
 import { sampleTickets, type SampleTicket } from "@/app/lib/sample-queue";
+import { SCENARIOS, type ScenarioId } from "@/app/lib/scenarios";
 
 export type Pane = "customer" | "team";
 export type ConsoleTab = "queue" | "approvals" | "insights" | "settings";
@@ -31,6 +32,12 @@ interface WorkspaceState {
   escalationLevel: EscalationLevel;
   setEscalationLevel: (level: EscalationLevel) => void;
   demoAccount: DemoAccount;
+  // Guided walkthrough: the chat starts a fresh conversation when `scenario.nonce` changes
+  scenario: { id: ScenarioId; nonce: number } | null;
+  startScenario: (id: ScenarioId) => void;
+  // Published by the chat, so the scenario buttons know when a question can't be sent
+  chatState: { busy: boolean; blocked: boolean };
+  setChatState: (state: { busy: boolean; blocked: boolean }) => void;
   pane: Pane;
   setPane: (pane: Pane) => void;
   tab: ConsoleTab;
@@ -66,6 +73,14 @@ const customerSignature = (tickets: Ticket[], approvals: Approval[]) =>
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [escalationLevel, setLevel] = useState<EscalationLevel>(DEFAULT_ESCALATION_LEVEL);
   const [pane, setPane] = useState<Pane>("customer");
+  const [demoAccount, setDemoAccount] = useState<DemoAccount>("A12");
+  const [scenario, setScenario] = useState<{ id: ScenarioId; nonce: number } | null>(null);
+  const [chatState, setChatStateRaw] = useState({ busy: false, blocked: false });
+  const setChatState = useCallback(
+    (next: { busy: boolean; blocked: boolean }) =>
+      setChatStateRaw((cur) => (cur.busy === next.busy && cur.blocked === next.blocked ? cur : next)),
+    [],
+  );
   const [tab, setTab] = useState<ConsoleTab>("queue");
   const [ownTickets, setOwnTickets] = useState<Ticket[] | null>(null);
   const [samples, setSamples] = useState<SampleTicket[]>([]);
@@ -140,6 +155,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const tickets = useMemo(() => (ownTickets ? [...ownTickets, ...samples] : null), [ownTickets, samples]);
 
+  // A scenario switches to its demo account, shows the customer side and the relevant team view
+  const startScenario = useCallback((id: ScenarioId) => {
+    const sc = SCENARIOS.find((x) => x.id === id);
+    if (!sc) return;
+    setDemoAccount(sc.account);
+    setPane("customer");
+    setTab(sc.tab);
+    setScenario((cur) => ({ id, nonce: (cur?.nonce ?? 0) + 1 }));
+  }, []);
+
   // "updated" on the Customer switch: the support team acted since the customer side was last shown
   const signature = customerSignature(ownTickets ?? [], approvals ?? []);
   useEffect(() => {
@@ -151,7 +176,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     () => ({
       escalationLevel,
       setEscalationLevel,
-      demoAccount: "A12" as DemoAccount, // the guided walkthrough (build step 7) switches accounts
+      demoAccount,
+      scenario,
+      startScenario,
+      chatState,
+      setChatState,
       pane,
       setPane,
       tab,
@@ -166,7 +195,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       counts,
       customerUpdated,
     }),
-    [escalationLevel, setEscalationLevel, pane, tab, tickets, approvals, audit, queueError, approvalsError, reload, actOnSample, counts, customerUpdated],
+    [escalationLevel, setEscalationLevel, demoAccount, scenario, startScenario, chatState, setChatState, pane, tab, tickets, approvals, audit, queueError, approvalsError, reload, actOnSample, counts, customerUpdated],
   );
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

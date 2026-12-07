@@ -1,5 +1,4 @@
 import React from "react";
-import TopNavBar from "@/components/TopNavBar";
 import Workspace from "@/components/Workspace";
 
 // Customer chat and support-team console side by side (PRODUCT_SPEC.md section 3.1). The old
@@ -8,7 +7,6 @@ import Workspace from "@/components/Workspace";
 export default function Home() {
   return (
     <div className="flex h-screen w-full flex-col">
-      <TopNavBar />
       <Workspace />
     </div>
   );

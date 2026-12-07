@@ -44,7 +44,8 @@ const ColorCircle = ({
   </div>
 );
 
-const TopNavBar = () => {
+// children: the scenario buttons on the demo page (PRODUCT_SPEC.md section 3.4)
+const TopNavBar = ({ children }: { children?: React.ReactNode }) => {
   const { theme, setTheme } = useTheme();
   const onInsights = usePathname() === "/insights";
   const [colorTheme, setColorTheme] = useState<ThemeName>("neutral");
@@ -87,7 +88,7 @@ const TopNavBar = () => {
   }
 
   return (
-    <nav className="text-foreground p-4 flex justify-between items-center">
+    <nav className="text-foreground p-4 flex flex-wrap justify-between items-center gap-3">
       <div className="flex flex-col gap-0.5 min-w-0">
         <h1 className="font-semibold text-lg leading-tight">
           Support Agent for Wix (Concept)
@@ -96,7 +97,8 @@ const TopNavBar = () => {
           Unofficial concept demo. Not affiliated with or endorsed by Wix.
         </p>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
         {/* Insights is a tab in the support-team console now; the old page links back to the demo */}
         {onInsights && (
           <Button variant="outline" asChild>

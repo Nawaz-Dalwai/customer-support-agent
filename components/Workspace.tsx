@@ -5,8 +5,37 @@
 // one side at a time, with a count of items waiting on the Support team side.
 import { cn } from "@/lib/utils";
 import ChatArea from "@/components/ChatArea";
+import TopNavBar from "@/components/TopNavBar";
+import { SCENARIOS } from "@/app/lib/scenarios";
 import SupportConsole from "@/components/SupportConsole";
 import { WorkspaceProvider, useWorkspace, type Pane } from "@/components/workspace-context";
+
+// "Try a scenario": three one-click scenarios plus the ineligible refund
+function ScenarioBar() {
+  const { scenario, startScenario, chatState } = useWorkspace();
+  const disabled = chatState.busy || chatState.blocked;
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Try a scenario">
+      <span className="text-sm text-muted-foreground">Try a scenario</span>
+      {SCENARIOS.map((sc) => (
+        <button
+          key={sc.id}
+          type="button"
+          disabled={disabled}
+          onClick={() => startScenario(sc.id)}
+          aria-pressed={scenario?.id === sc.id}
+          className={cn(
+            "h-9 rounded-md border px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+            scenario?.id === sc.id ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+          )}
+        >
+          {sc.label}
+        </button>
+      ))}
+      <span className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
+    </div>
+  );
+}
 
 function RoleSwitch() {
   const { pane, setPane, counts, customerUpdated } = useWorkspace();
@@ -57,6 +86,9 @@ function Panes() {
 export default function Workspace() {
   return (
     <WorkspaceProvider>
+      <TopNavBar>
+        <ScenarioBar />
+      </TopNavBar>
       <RoleSwitch />
       <Panes />
     </WorkspaceProvider>
