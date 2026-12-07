@@ -6,7 +6,16 @@
 # Not needed to run the app
 node_modules
 .next
-data/
+data/*
+# ...except the eval summaries the case-study page reads (app/case-study/page.tsx)
+!data/eval
+data/eval/*
+!data/eval/results
+data/eval/results/*
+!data/eval/results/tools-summary.json
+!data/eval/results/approvals-summary.json
+!data/eval/results/answers-live-summary.json
+!data/eval/results/answers-live-recheck-summary.json
 infra/
 scripts/
 .cursor/
