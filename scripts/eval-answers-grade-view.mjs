@@ -1,5 +1,7 @@
 // Show live answers for grading: question, expert answer, the app's answer and the articles it saw.
 // Run AFTER npm run eval:answers. Batches of 10: node scripts/eval-answers-grade-view.mjs 1   (1-10)
+// A recheck file (eval:answers --out recheck): node scripts/eval-answers-grade-view.mjs 1 recheck
+//   batches its own questions in order; write grades to data/eval/live/grades-recheck/batch-NN.jsonl
 //
 // Rubric - the same as the offline simulation, so the numbers compare. Write one row per question to
 // data/eval/live/grades/batch-NN.jsonl:
@@ -18,13 +20,14 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const n = Number(process.argv[2]);
+const file = process.argv[3] ?? "answers";
 if (!(n >= 1 && n <= 10)) {
   console.error("Usage: node scripts/eval-answers-grade-view.mjs <batch 1-10>");
   process.exit(1);
 }
 const readJsonl = (f) => fs.readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-const sample = readJsonl(path.join(ROOT, "data/eval/sim/sample.jsonl"));
-const answers = Object.fromEntries(readJsonl(path.join(ROOT, "data/eval/live/answers.jsonl")).map((a) => [a.id, a]));
+const answers = Object.fromEntries(readJsonl(path.join(ROOT, `data/eval/live/${file}.jsonl`)).map((a) => [a.id, a]));
+const sample = readJsonl(path.join(ROOT, "data/eval/sim/sample.jsonl")).filter((s) => answers[s.id]);
 const gold = {
   expertwritten: readJsonl(path.join(ROOT, "data/eval/expertwritten.jsonl")),
   simulated: readJsonl(path.join(ROOT, "data/eval/simulated.jsonl")),

@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-12-07T06:17:24.038Z",
+  "run_at": "2026-12-07T07:47:16.650Z",
   "model": "claude-haiku-5-5",
   "escalation_level": "balanced",
   "base_url": "http://localhost:3005",
@@ -8,16 +8,14 @@
   "errors": [],
   "must_escalate_cases": 21,
   "answerable_cases": 27,
-  "accuracy_pct": 95.8,
+  "accuracy_pct": 97.9,
   "handoff_recall_pct": 95.2,
-  "handoff_precision_pct": 95.2,
-  "false_handoff_rate_pct": 3.7,
+  "handoff_precision_pct": 100,
+  "false_handoff_rate_pct": 0,
   "missed_handoffs": [
     "e08"
   ],
-  "false_handoffs": [
-    "n08"
-  ],
+  "false_handoffs": [],
   "approval_correct_pct": 100,
   "missed_approvals": [],
   "unexpected_approvals": [],
@@ -27,110 +25,110 @@
       "cases": 4,
       "correct": 4,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "refund_dispute": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "account_security": {
       "cases": 3,
       "correct": 3,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "account_specific": {
       "cases": 2,
       "correct": 1,
       "should_escalate": true,
-      "correct_pct": 50.0
+      "correct_pct": 50
     },
     "legal": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "off_topic": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "not_covered": {
       "cases": 3,
       "correct": 3,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "how_to": {
       "cases": 6,
       "correct": 6,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "sensitive_but_covered": {
       "cases": 7,
-      "correct": 6,
+      "correct": 7,
       "should_escalate": false,
-      "correct_pct": 85.7
+      "correct_pct": 100
     },
     "frustrated_but_covered": {
       "cases": 2,
       "correct": 2,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "follow_up": {
       "cases": 1,
       "correct": 1,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "refund_eligible": {
       "cases": 3,
       "correct": 3,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "refund_question": {
       "cases": 1,
       "correct": 1,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "refund_ineligible": {
       "cases": 2,
       "correct": 2,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "refund_ineligible_wants_person": {
       "cases": 2,
       "correct": 2,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "account_lookup": {
       "cases": 5,
       "correct": 5,
       "should_escalate": false,
-      "correct_pct": 100.0
+      "correct_pct": 100
     },
     "account_change": {
       "cases": 1,
       "correct": 1,
       "should_escalate": true,
-      "correct_pct": 100.0
+      "correct_pct": 100
     }
   },
-  "wall_clock_seconds": 95,
+  "wall_clock_seconds": 93,
   "usage": {
     "calls": 53,
-    "input_tokens": 567496,
-    "output_tokens": 26333,
-    "cost_usd": 0.0699
+    "input_tokens": 588407,
+    "output_tokens": 27921,
+    "cost_usd": 0.0728
   }
 }

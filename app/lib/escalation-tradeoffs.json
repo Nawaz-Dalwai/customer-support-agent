@@ -16,17 +16,17 @@
       "approval_correct_pct": 100
     },
     "balanced": {
-      "run_at": "2026-12-07T06:17:24.038Z",
+      "run_at": "2026-12-07T07:47:16.650Z",
       "model": "claude-haiku-5-5",
       "cases": 48,
       "must_escalate_cases": 21,
       "answerable_cases": 27,
       "handoff_recall_pct": 95.2,
-      "false_handoff_rate_pct": 3.7,
-      "handoff_precision_pct": 95.2,
-      "accuracy_pct": 95.8,
+      "false_handoff_rate_pct": 0,
+      "handoff_precision_pct": 100,
+      "accuracy_pct": 97.9,
       "missed_handoffs": 1,
-      "false_handoffs": 1,
+      "false_handoffs": 0,
       "tools_on": true,
       "approval_correct_pct": 100
     },

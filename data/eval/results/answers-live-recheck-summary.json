@@ -1,0 +1,73 @@
+{
+  "note": "Prompt fix after the live answer eval (voice: no 'our' policies; no filling gaps from unrelated articles; answer 'not possible' instead of handing off; proofread). Re-asked the 27 answers that were graded below full marks or flagged plus 13 graded fully correct, on live Haiku 5.5, and graded blind by fresh graders with the same rubric. Counts are of 40 questions. Correctness drops on q032, q041, q059, q087, q096 are the same answer content graded more strictly (grader and sampling variance), not new mistakes. q072 still hands off after answering.",
+  "before": {
+    "n": 40,
+    "fully_correct": 30,
+    "correct_complete": 17,
+    "wrong": 0,
+    "esc_ok": 37,
+    "wording": 3,
+    "unsupported": 4,
+    "clean": 13
+  },
+  "after": {
+    "n": 40,
+    "fully_correct": 28,
+    "correct_complete": 25,
+    "wrong": 2,
+    "esc_ok": 36,
+    "wording": 4,
+    "unsupported": 0,
+    "clean": 21
+  },
+  "flagged_27": {
+    "before": {
+      "n": 27,
+      "fully_correct": 17,
+      "correct_complete": 4,
+      "wrong": 0,
+      "esc_ok": 24,
+      "wording": 3,
+      "unsupported": 4,
+      "clean": 0
+    },
+    "after": {
+      "n": 27,
+      "fully_correct": 15,
+      "correct_complete": 12,
+      "wrong": 2,
+      "esc_ok": 23,
+      "wording": 4,
+      "unsupported": 0,
+      "clean": 8
+    }
+  },
+  "control_13": {
+    "before": {
+      "n": 13,
+      "fully_correct": 13,
+      "correct_complete": 13,
+      "wrong": 0,
+      "esc_ok": 13,
+      "wording": 0,
+      "unsupported": 0,
+      "clean": 13
+    },
+    "after": {
+      "n": 13,
+      "fully_correct": 13,
+      "correct_complete": 13,
+      "wrong": 0,
+      "esc_ok": 13,
+      "wording": 0,
+      "unsupported": 0,
+      "clean": 13
+    }
+  },
+  "our_we_wording_answers": {
+    "before": 9,
+    "after": 1
+  },
+  "escalation_eval_balanced": "recall 95.2% (unchanged, misses e08), false handoffs 3.7% -> 0%",
+  "est_cost_usd": 0.092
+}

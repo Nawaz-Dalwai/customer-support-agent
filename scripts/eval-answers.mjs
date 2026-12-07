@@ -10,6 +10,7 @@
 // Needs the app running (npm run dev) or BASE_URL pointing at a deployment with the same SITE_PASSWORD.
 // Run: npm run eval:answers            (~100 replies, about $0.35: Haiku plus one search each)
 //      Re-running skips questions that already have an answer; --fresh starts over.
+//      --only q056,q072 --out recheck   asks just those, into data/eval/live/recheck.jsonl (e.g. after a prompt change)
 // Out: data/eval/live/answers.jsonl    per question: reply, handoff, sources (with the text Claude saw), trace, cost
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -18,7 +19,12 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIVE = path.join(ROOT, "data/eval/live");
-const OUT = path.join(LIVE, "answers.jsonl");
+const argValue = (flag) => {
+  const i = process.argv.indexOf(flag);
+  return i > -1 ? process.argv[i + 1] : undefined;
+};
+const ONLY = (argValue("--only") ?? "").split(",").filter(Boolean);
+const OUT = path.join(LIVE, `${argValue("--out") ?? "answers"}.jsonl`);
 const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const MODEL = "claude-haiku-5-5";
 const CONCURRENCY = 3;
@@ -31,7 +37,7 @@ if (!password) {
 const ownerCookie = `owner_session=${crypto.createHmac("sha256", password).update("owner-session-v1").digest("hex")}`;
 
 const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const sample = readJsonl(path.join(ROOT, "data/eval/sim/sample.jsonl"));
+const sample = readJsonl(path.join(ROOT, "data/eval/sim/sample.jsonl")).filter((s) => !ONLY.length || ONLY.includes(s.id));
 fs.mkdirSync(LIVE, { recursive: true });
 if (process.argv.includes("--fresh")) fs.rmSync(OUT, { force: true });
 const done = new Set(readJsonl(OUT).filter((a) => a.status === 200).map((a) => a.id));
